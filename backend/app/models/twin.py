@@ -183,4 +183,6 @@ class HouseTwin(BaseModel):
     mep_routes: Dict[str, Any] = Field(default_factory=dict)
     land: Dict[str, Any] = Field(default_factory=dict)
     suggestions: List[Dict[str, Any]] = Field(default_factory=list)
+    # full structural design (engines/structure.py), filled in the background after each design change
+    structural_design: Dict[str, Any] = Field(default_factory=dict)
     metadata: Dict[str, Any] = Field(default_factory=dict)

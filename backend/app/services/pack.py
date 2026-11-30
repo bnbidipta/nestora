@@ -38,6 +38,11 @@ def services(city: str = "mumbai") -> Dict[str, Any]:
     return {k: _v(v) for k, v in load(city)["services"].items()}
 
 
+def structural(city: str = "mumbai") -> Dict[str, Any]:
+    """Structural design values (loads, materials, covers, seismic and wind), flattened."""
+    return {k: _v(v) for k, v in load(city)["structural"].items()}
+
+
 SAFETY_LOCKED = frozenset(json.load(open(os.path.join(DATA, "india.nbc.json"), encoding="utf-8"))["safety_locked"])
 
 

@@ -503,7 +503,34 @@ def export_dxf(house_id: str):
             text("LABELS", x + 0.15, y + d / 2, 0.25, f"{r.name} {w:.2f}x{d:.2f}m")
         for c in twin.structure.columns:
             cx, cy = ox + sx + c.x * FT, sy + c.y * FT
-            rect("COLUMNS", cx - 0.115, cy - 0.115, 0.23, (c.size_y_mm or 230) / 1000)
+            w, d = c.size_mm / 1000, (c.size_y_mm or c.size_mm) / 1000
+            rect("COLUMNS", cx - w / 2, cy - d / 2, w, d)
+    sd = twin.structural_design or {}
+    if sd.get("status") == "done":  # structural sheets below the plans: foundation plan, then each level's framing
+        oy = -(pd + 6)
+        for j, lv in enumerate([0] + sorted({b["level"] for b in sd["beams"]})):
+            ox = j * (pw + 3)
+            text("S_LABELS", ox, oy - 1.2, 0.5, "FOUNDATION PLAN" if lv == 0 else f"FRAMING PLAN LEVEL {lv}")
+            text("S_LABELS", ox, oy - 1.9, 0.3, f"{sd['materials']['concrete']} / {sd['materials']['steel']} - for engineer review")
+            rect("PLOT", ox, oy, pw, pd)
+            if lv == 0:
+                for i, f in enumerate(sd["footings"]):
+                    fx, fy, side = ox + sx + f["at_ft"][0] * FT, oy + sy + f["at_ft"][1] * FT, f["side_m"]
+                    rect("S_FOOTINGS", fx - side / 2, fy - side / 2, side, side)
+                    text("S_LABELS", fx - side / 2, fy + side / 2 + 0.1, 0.2, f"F{i + 1} {side}x{side} D{f['depth_mm']} {f['bars']}")
+            for b in (bm for bm in sd["beams"] if bm["level"] == lv):
+                (x1, y1), (x2, y2) = b["from_ft"], b["to_ft"]
+                line("S_BEAMS", ox + sx + x1 * FT, oy + sy + y1 * FT, ox + sx + x2 * FT, oy + sy + y2 * FT)
+                text("S_LABELS", ox + sx + (x1 + x2) / 2 * FT, oy + sy + (y1 + y2) / 2 * FT + 0.1, 0.15,
+                     f"{b['id']} {b['b_mm']}x{b['D_mm']} T{b['top']} B{b['bottom']}")
+            for c in (cm for cm in sd["columns"] if cm["storey"] == max(lv, 1)):
+                cx, cy, w, d = ox + sx + c["at_ft"][0] * FT, oy + sy + c["at_ft"][1] * FT, c["b_mm"] / 1000, c["D_mm"] / 1000
+                rect("S_COLUMNS", cx - w / 2, cy - d / 2, w, d)
+                text("S_LABELS", cx + w / 2 + 0.05, cy, 0.15, f"{c['id']} {c['b_mm']}x{c['D_mm']} {c['bars']}")
+        ty = oy - 3.0
+        text("S_BBS", 0, ty, 0.3, f"BAR BENDING SCHEDULE  total {sd['bbs']['total_kg']} kg")
+        for k, r in enumerate(sd["bbs"]["rows"]):
+            text("S_BBS", 0, ty - 0.45 * (k + 1), 0.2, f"{r['member']} {r['mark']} {r['count']} x {r['dia_mm']} mm cut {r['cut_length_m']} m {r['kg']} kg")
     dxf = "\n".join(["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "6", "0", "ENDSEC",
                      "0", "SECTION", "2", "ENTITIES", *ents, "0", "ENDSEC", "0", "EOF"]) + "\n"
     return Response(dxf, media_type="application/dxf", headers={"Content-Disposition": f'attachment; filename="{house_id}.dxf"'})

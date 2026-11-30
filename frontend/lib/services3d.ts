@@ -122,13 +122,20 @@ export function addServices(scene: THREE.Scene, P: P3, routes: any, structure: a
     const cols = structure.columns;
     const depth = structure.foundation?.depth_ft ?? 5, sbc = structure.foundation?.bearing_capacity_kn_m2 ?? 150;
     const raft = structure.foundation?.type === 'raft';
-    const beamD = Math.max(...(structure.beams ?? [{ depth_mm: 450 }]).map((b: any) => b.depth_mm ?? 450)) / 304.8;
+    const des = structure.design?.status === 'done' ? structure.design : null;  // the full design, once it has run
+    const key = (x: number, y: number) => `${x.toFixed(2)},${y.toFixed(2)}`;
+    const dCol = new Map<string, any>(), dFoot = new Map<string, any>();
+    for (const c of des?.columns ?? []) if (c.storey === 1) dCol.set(key(c.at_ft[0], c.at_ft[1]), c);
+    for (const f of des?.footings ?? []) dFoot.set(key(f.at_ft[0], f.at_ft[1]), f);
+    const beamD = Math.max(...(des ? des.beams.map((b: any) => b.D_mm) : (structure.beams ?? [{ depth_mm: 450 }]).map((b: any) => b.depth_mm ?? 450))) / 304.8;
     for (const c of cols) {
-      const w = (c.size_mm ?? 300) / 304.8, d = (c.size_y_mm ?? c.size_mm ?? 300) / 304.8;
+      const dc = dCol.get(key(c.x, c.y));
+      const w = (dc?.b_mm ?? c.size_mm ?? 300) / 304.8, d = (dc?.D_mm ?? c.size_y_mm ?? c.size_mm ?? 300) / 304.8;
       box(c.x, c.y, ground - depth, w, d, topAt(c.x, c.y) - ground + depth, COL.frame);  // up to the roof it holds
       if (!raft) {  // isolated footing sized from the column load and the soil
-        const side = Math.sqrt(((c.load_tons ?? 10) * 9.81 * 1.1) / sbc) / 0.3048;
-        box(c.x, c.y, ground - depth, side, side, 1.2, COL.footing);
+        const df = dFoot.get(key(c.x, c.y));
+        const side = df ? df.side_m / 0.3048 : Math.sqrt(((c.load_tons ?? 10) * 9.81 * 1.1) / sbc) / 0.3048;
+        box(c.x, c.y, ground - depth, side, side, df ? df.depth_mm / 304.8 : 1.2, COL.footing);
       }
     }
     if (raft) {

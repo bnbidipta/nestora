@@ -166,7 +166,7 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
     if (xray.size) {
       const idx = (fno: number) => Math.max(0, twin.floors.findIndex((f) => f.floor_no === fno));
       const last = levels[levels.length - 1];
-      disposables.push(...addServices(scene, P, t.mep_routes, twin.structure, (f) => levels[idx(f)]?.base ?? 0,
+      disposables.push(...addServices(scene, P, t.mep_routes, { ...twin.structure, design: t.structural_design }, (f) => levels[idx(f)]?.base ?? 0,
         (f) => levels[idx(f)]?.height ?? 10, (last?.base ?? 0) + (last?.height ?? 10), xray,
         (x, y) => Math.max(0, ...levels.filter((l) => x >= l.bbox[0] - 0.5 && x <= l.bbox[2] + 0.5 && y >= l.bbox[1] - 0.5 && y <= l.bbox[3] + 0.5).map((l) => l.base + l.height))));
     }

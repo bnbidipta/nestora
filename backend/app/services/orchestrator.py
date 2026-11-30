@@ -9,6 +9,8 @@ C1 = learned ranker (rank.py).
 import json
 import logging
 import random
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.models.brief import Brief
@@ -369,7 +371,6 @@ VERSIONS = 10
 def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str]) -> Dict[str, Any]:
     prev = twin.metadata.get("chosen_candidate")
     if prev:  # keep the design this one replaces, so it can be restored
-        import time
         twin.metadata["versions"] = ([{"note": twin.metadata.get("last_note", "Earlier design"), "at": time.time(),
                                        "brief": twin.metadata.get("brief"), "cand": prev}] + twin.metadata.get("versions", []))[:VERSIONS]
     twin.metadata["last_note"] = trace[-1] if trace else "Design"
@@ -389,9 +390,34 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     if (twin.metadata.get("render") or {}).get("key") != key:
         twin.metadata["render"] = {"status": "queued", "key": key}
     trace.append(f"Judge: {'pass' if judge.passed else 'fail'} ({len(judge.failures)} failures, {len(judge.warnings)} warnings).")
+    # the quick structural estimate is already on the twin; the full design follows in the background
+    run = f"{cand['id']}:{time.time():.3f}"
+    twin.metadata["structure_check"] = {"status": "running", "run": run}
     HouseTwinRepository.save(twin)
+    threading.Thread(target=_design_structure, args=(twin.house_id, brief, run), daemon=True).start()
     return {"success": judge.passed, "house_id": twin.house_id, "status": twin.status, "execution_trace": trace,
             "judge_summary": judge.to_dict(), "decisions": decisions}
+
+
+def _design_structure(house_id: str, brief: Brief, run: str) -> None:
+    """Background: full frame analysis and member design; saved only if no newer change has started its own run."""
+    from backend.app.services.engines import structure  # PyNite loads only here
+    try:
+        twin = HouseTwinRepository.get(house_id)
+        if not twin or (twin.metadata.get("structure_check") or {}).get("run") != run:
+            return
+        r = {**pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides),
+             **pack.structural(brief.city)}
+        d = structure.design(twin, r, brief.soil_sbc_kn_m2)
+        status = d.get("status", "done")
+    except Exception:  # the estimate stays; the check is reported as not done
+        log.warning("structural design failed", exc_info=True)
+        d, status = {}, "failed"
+    twin = HouseTwinRepository.get(house_id)
+    if twin and (twin.metadata.get("structure_check") or {}).get("run") == run:
+        twin.structural_design = d
+        twin.metadata["structure_check"] = {"status": status, "run": run}
+        HouseTwinRepository.save(twin)
 
 
 def commit_edit(house_id: str, brief: Brief, cand: Dict[str, Any], note: str) -> Dict[str, Any]:
