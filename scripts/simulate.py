@@ -62,6 +62,7 @@ AFN_HEAD = """AirflowNetwork:SimulationControl, AFN, MultizoneWithoutDistributio
   500, ZeroNodePressures, 1.0E-4, 1.0E-6, -0.5, {azimuth:.1f}, {ratio:.3f};
 AirflowNetwork:MultiZone:Component:SimpleOpening, WinOpening, 0.001, 0.65, 0.0001, 0.6;
 AirflowNetwork:MultiZone:Component:SimpleOpening, DoorOpening, 0.002, 0.65, 0.0001, 0.6;
+AirflowNetwork:MultiZone:Surface:Crack, WallCrack, 0.0005, 0.65;
 """
 
 
@@ -160,6 +161,9 @@ def build_idf(twin: Dict[str, Any], cooled: bool = False) -> Tuple[str, Dict[str
                         n = pair_ids.setdefault((min(zone, nb), max(zone, nb), _seg_key(p0, p1)), len(pair_ids))
                         me, other = (f"IZ{n}a", f"IZ{n}b") if zone < nb else (f"IZ{n}b", f"IZ{n}a")
                         out.append(_surface(me, "Wall", "IntWall", zone, "Surface", other, pts))
+                        if not cooled and zone < nb:  # leakage through the wall, so every room has two air paths
+                            out.append(f"AirflowNetwork:MultiZone:Surface, {me}, WallCrack;
+")
                         L = math.dist(p0, p1)
                         if L >= DOOR_W + 0.3 and zone < nb and _first_pair(names, zone, nb):
                             q0, q1 = _lerp(p0, p1, (L - DOOR_W) / 2 / L), _lerp(p0, p1, (L + DOOR_W) / 2 / L)
@@ -173,6 +177,9 @@ def build_idf(twin: Dict[str, Any], cooled: bool = False) -> Tuple[str, Dict[str
                     else:
                         wn = f"X{len(names['windows']) + sum(1 for _ in ext_walls)}_{zone}"[:95]
                         out.append(_surface(wn, "Wall", "ExtWall", zone, "Outdoors", "", pts))
+                        if not cooled:
+                            out.append(f"AirflowNetwork:MultiZone:Surface, {wn}, WallCrack;
+")
                         ext_walls.append((wn, p0, p1, edge[4], edge[2]))
                         ext_len += math.dist(p0, p1)
             # windows: the room's window area spread over its outside walls, 1.2 m tall from a 0.9 m sill
