@@ -108,6 +108,44 @@ def brief_sentences(b: Brief) -> List[str]:
     return out
 
 
+ROOM_KINDS = ("living", "dining", "kitchen", "bedroom", "toilet", "puja", "study", "store", "balcony", "passage", "stair",
+              "utility", "parking", "other")
+
+
+class PlanRoom(BaseModel):
+    name: str = Field(max_length=60)
+    type: Literal[ROOM_KINDS]  # type: ignore[valid-type]
+    poly_ft: List[List[float]] = Field(min_length=3, max_length=400)  # [x, y] in feet, page top-left origin
+
+
+class PlanDoor(BaseModel):
+    hinge_ft: List[float] = Field(min_length=2, max_length=2)
+    closed_ft: List[float] = Field(min_length=2, max_length=2)
+    width_ft: float = Field(gt=0, le=20)
+    double: bool = False
+
+
+class ExistingPlan(BaseModel):
+    source: str = Field(default="", max_length=200)  # file name, for the user's reference
+    rooms: List[PlanRoom] = Field(max_length=200)
+    doors: List[PlanDoor] = Field(default_factory=list, max_length=400)
+
+
+def _ring_area(pts: List[List[float]]) -> float:
+    return abs(sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))) / 2
+
+
+@router.post("/house/{house_id}/existing-plan")
+def save_existing_plan(house_id: str, plan: ExistingPlan, _u: Optional[str] = Depends(require_edit)):
+    """Rooms and doors read off the family's existing drawing (the /import page), kept for renovation work."""
+    twin = _twin(house_id)
+    rooms = [{**r.model_dump(), "area_sqft": round(_ring_area(r.poly_ft), 1)} for r in plan.rooms]
+    twin.metadata["existing_plan"] = {"source": plan.source, "rooms": rooms, "doors": [d.model_dump() for d in plan.doors],
+                                      "carpet_sqft": round(sum(r["area_sqft"] for r in rooms), 1)}
+    HouseTwinRepository.save(twin)
+    return {"success": True, "rooms": len(rooms), "doors": len(plan.doors), "carpet_sqft": twin.metadata["existing_plan"]["carpet_sqft"]}
+
+
 @router.post("/house/{house_id}/brief")
 def save_brief(house_id: str, brief: Brief, _u: Optional[str] = Depends(require_edit)):
     twin = _twin(house_id)

@@ -168,6 +168,15 @@ export interface OptionsResponse {
   pending?: number;  // solver designs still on their way (they join the board as new cards)
 }
 
+export interface ExistingPlan {
+  source: string;
+  rooms: { name: string; type: string; poly_ft: [number, number][] }[];
+  doors: { hinge_ft: [number, number]; closed_ft: [number, number]; width_ft: number; double: boolean }[];
+}
+export const saveExistingPlan = (houseId: string, plan: ExistingPlan) =>
+  call<{ success: boolean; rooms: number; doors: number; carpet_sqft: number }>(
+    `/api/v1/house/${houseId}/existing-plan`, { method: 'POST', body: JSON.stringify(plan) }, houseId);
+
 export const saveBrief = (houseId: string, brief: Brief) =>
   call<{ success: boolean; understood: string[]; waitlist: string | null }>(
     `/api/v1/house/${houseId}/brief`, { method: 'POST', body: JSON.stringify(brief) }, houseId);

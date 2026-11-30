@@ -16,7 +16,7 @@ VOCAB = json.load(open(os.path.join(ROOT, "backend", "app", "data", "exterior_vo
 STYLES = [s["id"] for s in json.load(open(os.path.join(ROOT, "backend", "app", "data", "styles.json"), encoding="utf-8"))["styles"]
           if s.get("scope", "exterior") == "exterior"]
 ROOFS = ["flat_terrace", "gable", "hip", "mono", "mixed", "other"]
-MODEL = "gemini-4-hydrogen-medium"
+MODEL = os.environ.get("LABEL_MODEL", "gemini-4-hydrogen-medium")
 
 PROMPT = """You are labelling photos of house exteriors for an architecture dataset. Look at each image file listed below
 (in the folder {folder}). Do NOT create, edit or delete any file. Reply with ONLY a JSON array, one object per image, in
