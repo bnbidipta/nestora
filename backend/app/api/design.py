@@ -1,5 +1,6 @@
 """Design API: brief intake, catalogues, the 4-at-a-time option loop, simple edits and DXF export."""
 import copy
+import os
 import random
 import time
 from typing import Any, Dict, List, Literal, Optional
@@ -146,9 +147,46 @@ def save_existing_plan(house_id: str, plan: ExistingPlan, _u: Optional[str] = De
     return {"success": True, "rooms": len(rooms), "doors": len(plan.doors), "carpet_sqft": twin.metadata["existing_plan"]["carpet_sqft"]}
 
 
+class OverrideIn(BaseModel):
+    rule: str = Field(max_length=60)
+    value: Optional[float] = None  # None removes the override
+    reason: str = Field(default="", max_length=300)
+
+
+PROS = {x.strip() for x in os.environ.get("NESTORA_PROS", "").split(",") if x.strip()}  # user ids you have verified
+
+
+@router.post("/house/{house_id}/overrides")
+def set_override(house_id: str, body: OverrideIn, user: Optional[str] = Depends(require_edit)):
+    """A verified architect or engineer changes one code value for this house, with a reason that is kept and shown
+    on the checks and drawings. Safety-critical values can't be changed."""
+    if not user or user not in PROS:
+        raise HTTPException(status_code=403, detail="Only verified architects and engineers can change code values.")
+    if body.rule in pack.SAFETY_LOCKED:
+        raise HTTPException(status_code=422, detail=f"{body.rule} is a safety rule and can't be overridden.")
+    twin = _twin(house_id)
+    b = twin.metadata.get("brief") or {}
+    r = pack.rules(b.get("plot_width_ft", 30) * pack.FT, b.get("plot_depth_ft", 40) * pack.FT, b.get("road_width_m", 9), b.get("city", "mumbai"))
+    if body.rule not in r or not isinstance(r[body.rule], (int, float)):
+        raise HTTPException(status_code=422, detail=f"Unknown rule: {body.rule}")
+    if body.value is not None and len(body.reason.strip()) < 10:
+        raise HTTPException(status_code=422, detail="Give the reason (at least a sentence); it is printed on the drawings.")
+    ov = dict(b.get("overrides") or {})
+    if body.value is None:
+        ov.pop(body.rule, None)
+    else:
+        ov[body.rule] = {"value": body.value, "reason": body.reason.strip(), "by": user, "code_value": r[body.rule]}
+    b["overrides"] = ov
+    twin.metadata["brief"] = b
+    HouseTwinRepository.save(twin)
+    return {"success": True, "overrides": ov}
+
+
 @router.post("/house/{house_id}/brief")
 def save_brief(house_id: str, brief: Brief, _u: Optional[str] = Depends(require_edit)):
     twin = _twin(house_id)
+    # overrides only come through the professionals' endpoint below, never from the browser's brief
+    brief.overrides = (twin.metadata.get("brief") or {}).get("overrides", {})
     twin.metadata["brief"] = brief.model_dump()
     twin.metadata.pop("pool", None)
     twin.status = "draft"
@@ -402,7 +440,7 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
             raise HTTPException(status_code=422, detail="This design already has a guest room.")
         upd["guest_room"] = True
     elif body.change == "floor":
-        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city)
+        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
         if strat["floors"] + 1 > int(r["max_height_m"] // pack.FLOOR_HEIGHT_M):
             raise HTTPException(status_code=422, detail="The height limit on this plot doesn't allow another floor.")
         strat["floors"] += 1

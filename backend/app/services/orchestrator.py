@@ -67,7 +67,7 @@ VARIANTS = 4  # layouts tried per strategy/arrangement/mirror; the most realisti
 def _learned_arrangements(brief: Brief) -> List[Dict[str, Any]]:
     """Room types per floor for the brief's first strategy -> learned arrangement (None if the model isn't installed)."""
     try:
-        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city)
+        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
         st = generator.strategies(brief, r)[0]
         prog = generator.program(brief, r, st["floors"], st["parking"], st["stilt"])
         floors: Dict[int, List[str]] = {}
@@ -87,7 +87,7 @@ def _solved(brief: Brief, prefs: Dict[str, float], scored, seed: int, on_each=No
     for c, e in sorted(scored, key=lambda x: -x[1]["score"]["total"]):
         best.setdefault(str(c["strategy"]), c)
     jobs = list(best.values())[:SOLVE]
-    r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city)
+    r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
     if not jobs:
         jobs = [{"strategy": s} for s in generator.strategies(brief, r)[:SOLVE]]
     rng = random.Random(seed)
@@ -196,7 +196,7 @@ def plot_check(w_ft: float, d_ft: float, road_m: float, city: str = "mumbai") ->
 def infeasible_reason(brief: Brief) -> str:
     from backend.app.services import pack
     W, D = brief.plot_width_ft * FT, brief.plot_depth_ft * FT
-    r = pack.rules(W, D, brief.road_width_m, brief.city)
+    r = pack.rules(W, D, brief.road_width_m, brief.city, brief.overrides)
     env = pack.envelope(W, D, r)
     return (f"After the required setbacks ({r['setback_front_m']} m front, {r['setback_side_m']} m sides, {r['setback_rear_m']} m rear) "
             f"the buildable area is only {env['width_m']:.1f} × {env['depth_m']:.1f} m. That is too small to fit a stair and "

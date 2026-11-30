@@ -135,7 +135,7 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
     Floors are solved bottom-up: the stair/lift position is chosen on the first floor and fixed above, and each
     upper floor sees the wet rooms below it, so bathrooms can stack."""
     W_m, D_m = brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT
-    r = pack.rules(W_m, D_m, brief.road_width_m, brief.city)
+    r = pack.rules(W_m, D_m, brief.road_width_m, brief.city, brief.overrides)
     env = pack.envelope(W_m, D_m, r)
     W, D = int(env["width_m"] * S), int(env["depth_m"] * S)
     rooms = generator.program(brief, r, strat["floors"], strat["parking"], strat["stilt"])

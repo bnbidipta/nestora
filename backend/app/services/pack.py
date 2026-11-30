@@ -1,22 +1,55 @@
 """
-City code packs: every threshold the generator and Judge use comes from here, with its source.
-Only Mumbai exists; `rules()` takes a city so no city logic is hardcoded elsewhere.
+Code packs, in layers: the national base (india.nbc.json: NBC 2016 and IS values, services and structure), then the
+city pack on top (mumbai.draft.json: setbacks, FSI, heights and any local values), then the values worked out for this
+plot (rows picked by plot area and road width), then the user's own sizes (Brief.room_sizes, only ever larger), then
+overrides set by a verified professional with a recorded reason (never the values in "safety_locked").
+Every threshold the generator, solver and Judge use comes from here, with its source. Only Mumbai exists as a city.
 All values are unverified drafts until a licensed architect signs the pack off.
 """
 import json
 import os
 from functools import cache
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "packs")
 FT = 0.3048
 FLOOR_HEIGHT_M = 3.0  # floor-to-floor; 2.75 m clear + slab
 
 
+def _merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
+    """Deep merge; a node with a "value" is a leaf (the city's value replaces the national one whole)."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) and "value" not in v else v
+    return out
+
+
 @cache
 def load(city: str = "mumbai") -> Dict[str, Any]:
+    with open(os.path.join(DATA, "india.nbc.json"), encoding="utf-8") as f:
+        base = json.load(f)
     with open(os.path.join(DATA, f"{city}.draft.json"), encoding="utf-8") as f:
-        return json.load(f)
+        return _merge(base, json.load(f))
+
+
+def services(city: str = "mumbai") -> Dict[str, Any]:
+    """Plumbing and electrical values for the services engine, flattened."""
+    return {k: _v(v) for k, v in load(city)["services"].items()}
+
+
+SAFETY_LOCKED = frozenset(json.load(open(os.path.join(DATA, "india.nbc.json"), encoding="utf-8"))["safety_locked"])
+
+
+def apply_overrides(r: Dict[str, Any], overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """A verified professional's overrides ({rule: {value, reason, by}}), never on a safety-locked value."""
+    if not overrides:
+        return r
+    r = dict(r)
+    for k, o in overrides.items():
+        if k in r and k not in SAFETY_LOCKED and isinstance(o, dict) and isinstance(o.get("value"), (int, float)):
+            r[k] = o["value"]
+            r.setdefault("overridden", {})[k] = {"value": o["value"], "reason": o.get("reason", ""), "by": o.get("by", "")}
+    return r
 
 
 @cache
@@ -29,8 +62,13 @@ def _v(node: Dict[str, Any]) -> Any:
     return node["value"]
 
 
-def rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str = "mumbai") -> Dict[str, Any]:
+def rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str = "mumbai", overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Flattened thresholds for one plot. Rows are picked by plot area (setbacks) and road width (FSI)."""
+    return apply_overrides(_rules(plot_w_m, plot_d_m, road_m, city), overrides)
+
+
+@cache
+def _rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str) -> Dict[str, Any]:
     p = load(city)
     area = plot_w_m * plot_d_m
     sb_rows = p["setbacks"]["by_plot_and_road"]
@@ -66,6 +104,9 @@ def rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str = "mumbai")
         "min_column_mm": _v(p["structural"]["min_column_mm"]),
         "span_depth_ratio": _v(p["structural"]["span_depth_ratio"]),
         "soil_bearing_kn_m2": _v(p["site_defaults"]["soil_bearing_kn_m2"]),
+        "seismic_zone_factor": _v(p["structural"]["seismic_zone_factor"]),
+        "basic_wind_speed_ms": _v(p["structural"]["basic_wind_speed_ms"]),
+        "snow_load_kn_m2": _v(p["structural"]["snow_load_kn_m2"]),
         "max_beam_span_m": 6.0,  # IS 456 practice for residential frames without a deeper design
         "min_safety_factor": 1.5,
     }

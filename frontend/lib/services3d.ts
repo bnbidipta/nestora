@@ -88,6 +88,17 @@ export function addServices(scene: THREE.Scene, P: P3, routes: any, structure: a
     for (const sw of m.sewer_runs ?? [m.sewer ?? []]) run(sw, ground, -2.5, mm(150), COL.site);
     for (const c of m.inspection_chambers ?? []) box(c[0], c[1], ground - 2.8, 2, 2, 2.9, COL.site);
     for (const g of m.gully_traps ?? []) box(g[0], g[1], ground - 1.5, 1, 1, 1.6, COL.waste);
+    if (m.septic) {  // no sewer: septic tank and soak pit underground in the front open space
+      box(m.septic.at[0], m.septic.at[1], ground - 1 - m.septic.liquid_depth_m / 0.3048, m.septic.breadth_m / 0.3048, m.septic.length_m / 0.3048,
+        (m.septic.liquid_depth_m + m.septic.freeboard_m) / 0.3048, COL.site);
+      const r = m.septic.soak_pit_dia_m / 0.3048 / 2, h = m.septic.soak_pit_depth_m / 0.3048;
+      const g = new THREE.CylinderGeometry(r, r, h, 16); out.push(g);
+      const pit = new THREE.Mesh(g, mat(COL.site)); pit.position.copy(P(m.septic.soak_pit_at[0], m.septic.soak_pit_at[1], ground - 1 - h / 2)); scene.add(pit);
+    }
+    for (const c of m.clashes ?? []) {  // a drain crossing a beam: red ring where the sleeve goes
+      const g = new THREE.TorusGeometry(0.6, 0.12, 8, 24); out.push(g);
+      const t = new THREE.Mesh(g, mat('#DC2626')); t.position.copy(P(c.at[0], c.at[1], floorBase(c.floor) - 0.75)); t.rotation.x = Math.PI / 2; scene.add(t);
+    }
     for (const d of m.downpipes ?? []) {  // {at, top_ft} per roof level; older designs store bare points
       const [x, y] = Array.isArray(d) ? d : d.at;
       pipe(P(x, y, Array.isArray(d) ? roofZ : ground + d.top_ft), P(x, y, d.bottom_ft ? ground + d.bottom_ft : ground - 1), mm(100), COL.rain);
@@ -103,7 +114,8 @@ export function addServices(scene: THREE.Scene, P: P3, routes: any, structure: a
     if (m.pump_line) run(m.pump_line, ground, -0.5, mm(25), COL.water, null, roofZ - ground);
   }
   if (layers.has('power')) {
-    if (m.distribution_board) box(m.distribution_board[0], m.distribution_board[1], ground + 4, 1.2, 0.5, 1.6, COL.power);
+    for (const b of m.boards ?? (m.distribution_board ? [{ floor: 0, at: m.distribution_board }] : []))
+      box(b.at[0], b.at[1], floorBase(b.floor) + 4, 1.2, 0.5, 1.6, COL.power);
     if (m.meter) box(m.meter[0], m.meter[1], ground + 3, 1, 0.5, 1.2, COL.power);
   }
   if (layers.has('structure') && structure?.columns?.length) {

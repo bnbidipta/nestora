@@ -73,7 +73,7 @@ def _cells(v: float, scale: float) -> int:
 def adapt(entry: Dict[str, Any], brief: Brief, strat: Dict[str, Any], rng: random.Random) -> Optional[Dict[str, Any]]:
     """The library plan fitted to this brief and plot, or None when it doesn't hold up."""
     W_m, D_m = brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT
-    r = pack.rules(W_m, D_m, brief.road_width_m, brief.city)
+    r = pack.rules(W_m, D_m, brief.road_width_m, brief.city, brief.overrides)
     env = pack.envelope(W_m, D_m, r)
     sx, sy = env["width_m"] / entry["env"][0], env["depth_m"] / entry["env"][1]
     if not (0.999 <= sx <= STRETCH_MAX and 0.999 <= sy <= STRETCH_MAX):
@@ -131,7 +131,7 @@ def plans(brief: Brief, strategies: List[Dict[str, Any]], rng: random.Random, k:
     idx = index()
     if not idx:
         return []
-    r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city)
+    r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
     out = []
     for strat in strategies:
         fitted = [c for c in (adapt(e, brief, strat, rng) for e in idx.get(key(brief, r, strat), [])) if c]

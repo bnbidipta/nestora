@@ -193,6 +193,10 @@ export default function Questionnaire() {
               <div className="hidden sm:block" />
               <Toggle label="Corner plot" info="Roads on two sides." checked={b.corner_plot} onChange={(v) => set('corner_plot', v)} />
               <Toggle label="The street floods in monsoon" info="We raise the plinth and add steps plus a ramp." checked={b.flood_prone} onChange={(v) => set('flood_prone', v)} />
+              <Toggle label="Municipal sewer at the road" info="If there is none, we add a septic tank and soak pit sized for your family (IS 2470)." checked={b.sewer_available ?? true} onChange={(v) => set('sewer_available', v)} />
+              <NumberField label="Soil test: safe bearing capacity (optional)" unit="kN/m²" min={0} max={1000} step={10} placeholder="No test yet"
+                value={b.soil_sbc_kn_m2 ?? NaN} onChange={(v) => set('soil_sbc_kn_m2', Number.isFinite(v) && v >= 50 ? v : null)}
+                info="From a soil test report. Without one we assume the weakest common soil and size the footings for it; the foundation is marked 'confirm with a soil test'." />
             </div>
           </div>
         )}
