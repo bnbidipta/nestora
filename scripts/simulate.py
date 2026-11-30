@@ -162,8 +162,7 @@ def build_idf(twin: Dict[str, Any], cooled: bool = False) -> Tuple[str, Dict[str
                         me, other = (f"IZ{n}a", f"IZ{n}b") if zone < nb else (f"IZ{n}b", f"IZ{n}a")
                         out.append(_surface(me, "Wall", "IntWall", zone, "Surface", other, pts))
                         if not cooled and zone < nb:  # leakage through the wall, so every room has two air paths
-                            out.append(f"AirflowNetwork:MultiZone:Surface, {me}, WallCrack;
-")
+                            out.append(f"AirflowNetwork:MultiZone:Surface, {me}, WallCrack;\n")
                         L = math.dist(p0, p1)
                         if L >= DOOR_W + 0.3 and zone < nb and _first_pair(names, zone, nb):
                             q0, q1 = _lerp(p0, p1, (L - DOOR_W) / 2 / L), _lerp(p0, p1, (L + DOOR_W) / 2 / L)
@@ -178,8 +177,7 @@ def build_idf(twin: Dict[str, Any], cooled: bool = False) -> Tuple[str, Dict[str
                         wn = f"X{len(names['windows']) + sum(1 for _ in ext_walls)}_{zone}"[:95]
                         out.append(_surface(wn, "Wall", "ExtWall", zone, "Outdoors", "", pts))
                         if not cooled:
-                            out.append(f"AirflowNetwork:MultiZone:Surface, {wn}, WallCrack;
-")
+                            out.append(f"AirflowNetwork:MultiZone:Surface, {wn}, WallCrack;\n")
                         ext_walls.append((wn, p0, p1, edge[4], edge[2]))
                         ext_len += math.dist(p0, p1)
             # windows: the room's window area spread over its outside walls, 1.2 m tall from a 0.9 m sill
