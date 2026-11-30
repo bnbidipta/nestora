@@ -30,6 +30,8 @@ the same order, with exactly these keys:
 {elements}
 - "confidence": 0 to 1, how sure you are overall
 For each element use only the listed ids; use null if it is not visible. "wall" may list up to 2 ids (main first).
+Never ask a question and never stop for clarification: when unsure, make your best call and lower "confidence".
+Reply with the JSON list only.
 Files:
 {files}"""
 
@@ -39,11 +41,21 @@ def ask(folder, files):
     prompt = PROMPT.format(folder=folder, styles=STYLES, roofs=ROOFS, elements=elems, files="\n".join(files))
     r = subprocess.run(["agy", "-p", prompt, "--model", MODEL, "--add-dir", folder, "--mode", "plan", "--print-timeout", "600s"],
                        capture_output=True, text=True, encoding="utf-8", timeout=700)
-    out = r.stdout
-    s, e = out.find("["), out.rfind("]")
-    if s < 0 or e < 0:
-        raise RuntimeError((r.stderr or out)[-400:])
-    return json.loads(out[s:e + 1])
+    return parse(r.stdout, r.stderr)
+
+
+def parse(out, err=""):
+    """The first JSON list of objects in a reply (some models add notes and tables around it)."""
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(out):
+        if ch == "[":
+            try:
+                v, _ = dec.raw_decode(out, i)
+            except ValueError:
+                continue
+            if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+                return v
+    raise RuntimeError((err or out)[-400:])
 
 
 def clean(x):
@@ -97,5 +109,8 @@ def main():
     print("done", n)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and os.environ.get("LABEL_SELFCHECK"):
+    assert parse('notes ["a"] then ```json [{"file": "x.jpg", "house": true}] ``` | `y` |') == [{"file": "x.jpg", "house": True}]
+    print("parse ok")
+elif __name__ == "__main__":
     main()
