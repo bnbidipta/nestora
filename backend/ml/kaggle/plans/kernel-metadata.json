@@ -1,0 +1,3 @@
+{"id": "bnbidipta/nestora-plan-models", "title": "nestora-plan-models", "code_file": "train.py", "language": "python",
+ "kernel_type": "script", "is_private": true, "enable_gpu": true, "enable_internet": false, "machine_shape": "NvidiaTeslaT4",
+ "dataset_sources": ["bnbidipta/nestora-plans"], "competition_sources": [], "kernel_sources": []}

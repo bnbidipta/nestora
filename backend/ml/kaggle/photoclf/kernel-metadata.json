@@ -1,0 +1,3 @@
+{"id": "bnbidipta/nestora-photo-classifier", "title": "nestora-photo-classifier", "code_file": "train.py", "language": "python",
+ "kernel_type": "script", "is_private": true, "enable_gpu": true, "enable_internet": true, "machine_shape": "NvidiaTeslaT4",
+ "dataset_sources": ["bnbidipta/nestora-house-photos"], "competition_sources": [], "kernel_sources": []}

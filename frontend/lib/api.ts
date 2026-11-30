@@ -129,6 +129,8 @@ export interface Brief {
   room_sizes?: Record<string, number>; // m2 per room type; at least this big
   compact?: boolean; // set by the server when standard sizes don't fit
   terrace_garden: boolean;
+  consent_training?: boolean;
+  extracted?: Record<string, unknown>;
   traditions: Record<string, Strictness>;
   styles: string[];
   styles_locked: boolean;

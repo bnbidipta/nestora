@@ -55,7 +55,11 @@ class Brief(BaseModel):
     compact: bool = False
     # the user's own minimum floor area (m2) per room type or room id, e.g. {"bedroom": 12, "kitchen": 8}; never below code
     room_sizes: Dict[str, float] = Field(default_factory=dict, max_length=20)
-    terrace_garden: bool = False  # prefers keeping an open terrace on the top floor
+    terrace_garden: bool = False
+    # training data, only with the user's analytics consent: what the description filled in (to compare with the brief
+    # they finally saved) and, on the options board, their keep/discard rounds
+    consent_training: bool = False
+    extracted: Dict[str, object] = Field(default_factory=dict, max_length=60)  # prefers keeping an open terrace on the top floor
     traditions: Dict[str, Strictness] = Field(default_factory=lambda: {"vaastu": "soft"})
     styles: List[str] = Field(default_factory=list, max_length=60)  # no cap: pick as many as you like
     styles_locked: bool = False  # true when the user picked styles by hand; swipes then don't override them

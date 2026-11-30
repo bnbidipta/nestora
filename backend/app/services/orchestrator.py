@@ -319,6 +319,8 @@ def select(house_id: str, keep: List[str], discard: List[str]) -> Dict[str, Any]
     kept_f = [rank.features(pool[k]) for k in keep if k in pool]
     disc_f = [rank.features(pool[d]) for d in discard if d in pool]
     prefs = rank.update(md.get("prefs", {}), kept_f, disc_f)
+    if brief.consent_training and (kept_f or disc_f):  # anonymous plan features of what was kept and discarded
+        md["choices"] = (md.get("choices", []) + [{"kept": kept_f, "discarded": disc_f}])[-50:]
     rng = random.Random(md.get("seed", 0) + md.get("round", 1))
     seen = set(md.get("seen", []))
     new: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []

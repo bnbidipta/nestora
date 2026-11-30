@@ -10,7 +10,7 @@ import {
   Brief, StyleEntry, Strictness, createHouse, extractBrief, getStyles, getTraditions, joinWaitlist, plotCheck, saveBrief,
 } from '@/lib/api';
 import { InfoTip, NumberField, Select, TextArea, Toggle } from '@/components/form';
-import { track } from '@/lib/analytics';
+import { getConsent, track } from '@/lib/analytics';
 import PlotSize from '@/components/PlotSize';
 
 const DEFAULT: Brief = {
@@ -130,7 +130,8 @@ export default function Questionnaire() {
     try {
       const id = houseId ?? (await createHouse({}));
       setHouseId(id);
-      const res = await saveBrief(id, b);
+      const consent = getConsent() === 'granted';  // training data only with analytics consent
+      const res = await saveBrief(id, { ...b, consent_training: consent, extracted: consent && extracted ? extracted.fields as Record<string, unknown> : {} });
       setUnderstood(res.understood);
       setWaitlist(res.waitlist);
       track('questionnaire_complete', { floors: b.floors_wanted, tier: b.tier });
