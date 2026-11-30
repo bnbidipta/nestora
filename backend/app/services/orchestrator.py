@@ -393,6 +393,7 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     # the quick structural estimate is already on the twin; the full design follows in the background
     run = f"{cand['id']}:{time.time():.3f}"
     twin.metadata["structure_check"] = {"status": "running", "run": run}
+    twin.metadata["sim"] = {"status": "queued", "key": run}  # EnergyPlus run picks it up (.github/workflows/simulate.yml)
     HouseTwinRepository.save(twin)
     _STRUCT_POOL.submit(_design_structure, twin.house_id, brief, run)
     return {"success": judge.passed, "house_id": twin.house_id, "status": twin.status, "execution_trace": trace,
