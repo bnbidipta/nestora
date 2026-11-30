@@ -70,6 +70,11 @@ class Brief(BaseModel):
 
     @model_validator(mode="after")
     def _derive(self):
+        # extracted: only the shape the extractor produces (brief field -> short scalar, or a small list/dict of them)
+        ok = lambda v: isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) <= 120)
+        self.extracted = {k: v for k, v in self.extracted.items() if k in type(self).model_fields and k != "extracted" and (
+            ok(v) or (isinstance(v, list) and len(v) <= 12 and all(ok(x) for x in v))
+            or (isinstance(v, dict) and len(v) <= 12 and all(isinstance(a, str) and len(a) <= 40 and ok(b) for a, b in v.items())))}
         self.room_sizes = {k: min(60.0, max(0.5, float(v))) for k, v in self.room_sizes.items() if len(k) <= 30}
         if self.exterior:
             from backend.app.services import look  # lazy: look imports models
