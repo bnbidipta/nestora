@@ -7,6 +7,7 @@ Every threshold the generator, solver and Judge use comes from here, with its so
 All values are unverified drafts until a licensed architect signs the pack off.
 """
 import json
+import math
 import os
 from functools import cache
 from typing import Any, Dict, Optional
@@ -46,7 +47,9 @@ def apply_overrides(r: Dict[str, Any], overrides: Optional[Dict[str, Any]]) -> D
         return r
     r = dict(r)
     for k, o in overrides.items():
-        if k in r and k not in SAFETY_LOCKED and isinstance(o, dict) and isinstance(o.get("value"), (int, float)):
+        v = o.get("value") if isinstance(o, dict) else None
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 3 * abs(r.get(k) or 0)
+        if k in r and k not in SAFETY_LOCKED and ok:  # finite, not negative, at most 3x the code value
             r[k] = o["value"]
             r.setdefault("overridden", {})[k] = {"value": o["value"], "reason": o.get("reason", ""), "by": o.get("by", "")}
     return r

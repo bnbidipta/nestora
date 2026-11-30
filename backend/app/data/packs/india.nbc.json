@@ -335,6 +335,10 @@
     "seismic_zone_factor",
     "basic_wind_speed_ms",
     "snow_load_kn_m2",
-    "max_height_m"
+    "max_height_m",
+    "min_safety_factor",
+    "soil_bearing_kn_m2",
+    "max_beam_span_m",
+    "window_ratio"
   ]
 }

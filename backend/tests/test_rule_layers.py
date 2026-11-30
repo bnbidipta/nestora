@@ -16,6 +16,9 @@ def test_layers_and_overrides():
                                         "stair_min_width_m": {"value": 0.6, "reason": "x", "by": "u1"}})
     assert o["setback_side_m"] == 0.0 and o["overridden"]["setback_side_m"]["by"] == "u1"
     assert o["stair_min_width_m"] == r["stair_min_width_m"]  # safety-locked: ignored
+    for bad in (float("nan"), float("inf"), -1, 1e9, True):
+        assert pack.rules(9, 12, 9, "mumbai", {"setback_side_m": {"value": bad}})["setback_side_m"] == r["setback_side_m"]
+    assert pack.rules(9, 12, 9, "mumbai", {"soil_bearing_kn_m2": {"value": 900}})["soil_bearing_kn_m2"] == r["soil_bearing_kn_m2"]
 
 
 def test_only_verified_pros_override(monkeypatch):
