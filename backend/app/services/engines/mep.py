@@ -42,7 +42,7 @@ LPCD = 150  # NBC 2016 Part 9: 150-200 l/head/day for houses (135 allowed for MI
 TANKS = (500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000)
 
 EXTRA_RULES = [
-    ("plumbing", "No sewer at the road: septic tank sized by users and cleaning interval, with a soak pit", "IS 2470 (Part 1):1985 Table 1", False),
+    ("plumbing", "No sewer at the road: septic tank sized by users and cleaning interval, with a soak pit", "IS 2470 (Part 1):1985 Appendix A Tables 5-6, cl. 3.4.10", True),
     ("structure", "Drains crossing a beam: sleeve at most a third of the beam depth, near mid-depth, or reroute", "IS 456 practice; structural engineer to approve", False),
     ("electrical", "A distribution board on every floor, fed from the main board", "Common practice (NBC Part 8)", False),
     ("electrical", "Lightning protection when the weighted risk index exceeds 1e-5", "IS 2309:1989 (NBC Part 8 Sec 2)", False),
@@ -62,8 +62,9 @@ RULES = [
 ]
 
 
-# IS 2470 (Part 1):1985 Table 1, residential septic tanks cleaned every 2 years: users -> length, breadth, liquid depth (m)
-SEPTIC = ((5, 1.5, 0.75, 1.0), (10, 2.0, 0.9, 1.0), (15, 2.0, 0.9, 1.3), (20, 2.3, 1.1, 1.3), (50, 5.0, 1.6, 1.3))
+# IS 2470 (Part 1):1985 Appendix A, Table 5 (up to 20 users) and Table 6 (50 users), tanks cleaned every 2 years:
+# users -> length, breadth, liquid depth (m). Sized for WC discharge only (Table 5 note 1), as in the two-pipe system.
+SEPTIC = ((5, 1.5, 0.75, 1.05), (10, 2.0, 0.9, 1.40), (15, 2.0, 0.9, 2.00), (20, 2.3, 1.1, 1.80), (50, 5.0, 2.0, 1.24))
 FLASH_DENSITY = 3.0  # lightning flashes per km2 per year for coastal Maharashtra (approximate; unverified)
 
 
@@ -71,7 +72,9 @@ def _septic(users: int) -> Dict[str, Any]:
     n, l, b, d = next((row for row in SEPTIC if users <= row[0]), SEPTIC[-1])
     return {"users": users, "length_m": l, "breadth_m": b, "liquid_depth_m": d, "freeboard_m": 0.3,
             "soak_pit_dia_m": 1.2 if users <= 10 else 1.5, "soak_pit_depth_m": 1.5 if users <= 10 else 2.0,
-            "why": f"{users} users: {l} × {b} m, {d} m liquid depth plus 0.3 m free board, cleaned every 2 years (IS 2470 Part 1 Table 1); "
+            "vent": "50 mm vent pipe with mosquito mesh, 2 m above the roof (tank within 20 m of the house), or joined to the soil vent",
+            "why": f"{users} users: {l} × {b} m, {d} m liquid depth plus 0.3 m free board, cleaned every 2 years; WC waste only "
+                   "(IS 2470 Part 1:1985 Appendix A, cl. 3.4.10 for the vent). Kitchen and bath water go to the soak pit; "
                    "soak pit sized by common practice, confirm with a percolation test."}
 
 
