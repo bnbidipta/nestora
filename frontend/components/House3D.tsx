@@ -10,6 +10,7 @@
  */
 import { CANVAS_BODY } from '@/lib/fonts';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { addServices, xrayMaterials, XLayer } from '@/lib/services3d';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ChevronLeft, ChevronRight, Footprints, Map as MapIcon, Move3d, Palette, Sofa, X } from 'lucide-react';
@@ -54,6 +55,8 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
   const [finish, setFinish] = useState<number>(-1);  // -1 = the design's own floor
   const [explode, setExplode] = useState(false);  // floors pulled apart (Look around)
   const [compare, setCompare] = useState(false);  // before/after furniture split
+  const [xray, setXray] = useState<Set<XLayer>>(new Set());  // see-through walls with pipes, wiring or the frame inside
+  const toggleX = (l: XLayer) => setXray((s) => { const x = new Set(s); x.has(l) ? x.delete(l) : x.add(l); return x; });
   const split = useRef(0.5);
   const [styles, setStyles] = useState<StyleEntry[]>([]);
   const picked = useMemo(() => Array.from(new Set([twin.style?.primary_style, ...((md(twin).brief?.styles as string[] | undefined) ?? [])].filter(Boolean) as string[])), [twin]);
@@ -157,7 +160,16 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
     disposables.push({ dispose: lookMats.dispose });
     // pulled apart: drop the ceilings between floors so each floor's rooms show
     const ceiling = (b: { kind: string; z1: number }) => GAP > 0 && b.kind === 'slab' && bases.slice(1).some((x) => Math.abs(b.z1 - x) < 0.05);
-    disposables.push(...addHouse(scene, house, P, lookMats.byKind, { topShown, shadows: !night, skip: ceiling }));
+    const see = xray.size ? xrayMaterials(lookMats.byKind) : null;
+    if (see) disposables.push(see);
+    disposables.push(...addHouse(scene, house, P, see ? see.byKind : lookMats.byKind, { topShown, shadows: !night && !see, skip: ceiling }));
+    if (xray.size) {
+      const idx = (fno: number) => Math.max(0, twin.floors.findIndex((f) => f.floor_no === fno));
+      const last = levels[levels.length - 1];
+      disposables.push(...addServices(scene, P, t.mep_routes, twin.structure, (f) => levels[idx(f)]?.base ?? 0,
+        (f) => levels[idx(f)]?.height ?? 10, (last?.base ?? 0) + (last?.height ?? 10), xray,
+        (x, y) => Math.max(0, ...levels.filter((l) => x >= l.bbox[0] - 0.5 && x <= l.bbox[2] + 0.5 && y >= l.bbox[1] - 0.5 && y <= l.bbox[3] + 0.5).map((l) => l.base + l.height))));
+    }
     for (const lv of levels) {
       if (lv.base >= topShown) continue;
       const f = twin.floors.find((x) => x.floor_no === lv.floor);
@@ -307,7 +319,7 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
       renderer.domElement.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp);
       disposables.forEach((d) => d.dispose()); renderer.dispose(); el.removeChild(renderer.domElement);
     };
-  }, [house, mode, walkFloor, upTo, furniture, sun, night, W, D, sbSide, sbFront, twin, t, floorsN, style, here, levelOf, finish, explode, compare]);
+  }, [house, mode, walkFloor, upTo, furniture, sun, night, W, D, sbSide, sbFront, twin, t, floorsN, style, here, levelOf, finish, explode, compare, xray]);
   useEffect(() => { if (!popup) return; const id = setTimeout(() => setPopup(null), 2500); return () => clearTimeout(id); }, [popup]);
 
   const go = (m: Mode) => { setWelcome(false); if (m === 'tour') setStop(0); setMode(m); };
@@ -334,6 +346,11 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
         <span className="mx-1 h-5 w-px bg-line" />
         <button type="button" onClick={() => setFurniture((v) => !v)} aria-pressed={furniture} className={btn(furniture)}><Sofa className="h-3.5 w-3.5" />Furniture</button>
         <button type="button" onClick={() => setPaint((v) => !v)} aria-pressed={paint} className={btn(paint)}><Palette className="h-3.5 w-3.5" />Paint plan</button>
+        <span className="mx-1 h-5 w-px bg-line" />
+        <span className="text-xs text-muted">See inside the walls:</span>
+        {([['water', 'Water'], ['drain', 'Drains'], ['power', 'Wiring'], ['structure', 'Structure']] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => toggleX(id)} aria-pressed={xray.has(id)} className={btn(xray.has(id))}>{label}</button>
+        ))}
         {styles.length > 0 && picked.length > 0 && (
           <label className="flex items-center gap-1.5 tabular-nums text-xs text-ink/80">Interior style
             <select value={styleId} onChange={(e) => setStyleId(e.target.value)} className="rounded-2xl border border-line bg-card px-2 py-1.5 text-ink">

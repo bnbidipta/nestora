@@ -295,12 +295,12 @@
   },
   "structural": {
     "min_column_mm": {
-      "value": 230,
+      "value": 300,
       "unit": "mm",
       "source": "IS 456:2000, Cl. 26.5.3.1 & IS 13920:2016, Cl. 7.1.1",
       "verified": false,
       "confidence": "high",
-      "notes": "Minimum lateral dimension of reinforced concrete column for earthquake-resistant framing in Seismic Zone III."
+      "notes": "IS 13920:2016 cl. 7.1.1: the smallest column dimension is at least 300 mm or 20 x the largest beam bar diameter (earlier 200 mm). Applies to ductile frames in Zones III-V; Mumbai is Zone III."
     },
     "span_depth_ratio": {
       "value": 16.0,
