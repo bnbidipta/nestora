@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Tuple
 FT = 0.3048
 GAMMA_RCC, GAMMA_BRICK = 25.0, 19.0  # kN/m3
 BARS = (8, 10, 12, 16, 20, 25)  # mm
+MAX_COLUMNS, MAX_LEVELS = 100, 5
 
 
 def _bar_area(d: float) -> float:
@@ -216,6 +217,8 @@ def design(twin, rules: Dict[str, Any], soil_sbc: float = None) -> Dict[str, Any
     xs, ys, levels = fr["xs"], fr["ys"], fr["levels"]
     if len(xs) < 2 or len(ys) < 2 or not levels:
         return {"status": "skipped", "why": "no column grid"}
+    if len(xs) * len(ys) > MAX_COLUMNS or len(levels) > MAX_LEVELS:  # houses only; bounds the analysis time
+        return {"status": "skipped", "why": f"over {MAX_COLUMNS} columns or {MAX_LEVELS} storeys: needs a full structural study"}
     est_col = {(round(c.x, 3), round(c.y, 3)): c for c in twin.structure.columns}
     beam_D0 = max((bm.depth_mm for bm in twin.structure.beams), default=450)
 

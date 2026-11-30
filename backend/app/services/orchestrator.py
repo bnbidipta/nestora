@@ -9,7 +9,7 @@ C1 = learned ranker (rank.py).
 import json
 import logging
 import random
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -394,9 +394,13 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     run = f"{cand['id']}:{time.time():.3f}"
     twin.metadata["structure_check"] = {"status": "running", "run": run}
     HouseTwinRepository.save(twin)
-    threading.Thread(target=_design_structure, args=(twin.house_id, brief, run), daemon=True).start()
+    _STRUCT_POOL.submit(_design_structure, twin.house_id, brief, run)
     return {"success": judge.passed, "house_id": twin.house_id, "status": twin.status, "execution_trace": trace,
             "judge_summary": judge.to_dict(), "decisions": decisions}
+
+
+# at most two frame analyses at once; queued runs that a newer change superseded return immediately
+_STRUCT_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="structure")
 
 
 def _design_structure(house_id: str, brief: Brief, run: str) -> None:
