@@ -30,7 +30,7 @@ the same order, with exactly these keys:
 {elements}
 - "confidence": 0 to 1, how sure you are overall
 For each element use only the listed ids; use null if it is not visible. "wall" may list up to 2 ids (main first).
-Never ask a question and never stop for clarification: when unsure, make your best call and lower "confidence".
+Never ask a question, never write a plan and never wait for approval: answer now. When unsure, make your best call and lower "confidence".
 Reply with the JSON list only.
 Files:
 {files}"""
