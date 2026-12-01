@@ -28,7 +28,7 @@ export default function StructurePanel({ twin }: { twin: HouseTwin }) {
       <p className="rounded-xl bg-paper2 p-2 text-ink/80">{d.note}</p>
       <div>
         <Row k="Concrete / steel" v={`${d.materials.concrete} / ${d.materials.steel}`} />
-        <Row k="Foundation" v={`${d.foundation.type === 'raft' ? 'Raft' : 'Isolated footings'}: ${d.foundation.why}`} />
+        <Row k="Foundation" v={d.foundation.why} />
         <Row k="Soil bearing" v={`${d.soil.sbc_kn_m2} kN/m² — ${d.soil.note}`} />
         <Row k="Earthquake (IS 1893)" v={`Z ${d.loads.seismic.Z}, base shear ${d.loads.seismic.Vb_kn} kN on ${d.loads.seismic.W_kn} kN`} />
         <Row k="Wind (IS 875-3)" v={`${d.loads.wind.Vb_ms} m/s, ${d.loads.wind.pz_kn_m2} kN/m²`} />

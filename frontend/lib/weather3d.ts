@@ -25,7 +25,7 @@ export function addWeather(scene: THREE.Scene, P: P, mode: Weather, t: any, room
     for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * span + W / 2; pos[i * 3 + 1] = Math.random() * top; pos[i * 3 + 2] = (Math.random() - 0.5) * span + D / 2; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const m = new THREE.PointsMaterial({ color: mode === 'rain' ? 0x9fb7d6 : 0xffffff, size: mode === 'rain' ? 0.25 : 0.5, transparent: true, opacity: mode === 'rain' ? 0.6 : 0.9 });
+    const m = new THREE.PointsMaterial({ color: mode === 'rain' ? 0x4f6f9a : 0xffffff, size: mode === 'rain' ? 0.7 : 1.1, transparent: true, opacity: mode === 'rain' ? 0.75 : 0.95 });
     const pts = new THREE.Points(g, m);
     // the points live in plan feet (x across, y height, z depth); P() places the plan origin in the scene
     const o = P(0, 0, 0);

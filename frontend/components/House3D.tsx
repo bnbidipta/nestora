@@ -162,7 +162,7 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
     disposables.push({ dispose: lookMats.dispose });
     // pulled apart: drop the ceilings between floors so each floor's rooms show
     const ceiling = (b: { kind: string; z1: number }) => GAP > 0 && b.kind === 'slab' && bases.slice(1).some((x) => Math.abs(b.z1 - x) < 0.05);
-    const see = xray.size ? xrayMaterials(lookMats.byKind) : null;
+    const see = xray.size || weather === 'heat' || weather === 'air' ? xrayMaterials(lookMats.byKind) : null;  // see the rooms inside
     if (see) disposables.push(see);
     disposables.push(...addHouse(scene, house, P, see ? see.byKind : lookMats.byKind, { topShown, shadows: !night && !see, skip: ceiling }));
     if (xray.size) {
