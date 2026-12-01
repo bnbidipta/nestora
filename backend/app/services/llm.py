@@ -8,12 +8,14 @@ import json
 import logging
 import os
 import re
+import time
 from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
 import httpx
 
 from backend.app.models.brief import TRADITIONS, Brief
+from backend.app.services import telemetry
 
 log = logging.getLogger(__name__)
 
@@ -49,20 +51,26 @@ URL = "https://api.groq.com/openai/v1/chat/completions"
 PII = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s-]{8,}\d")
 
 
-def _chat(system: str, user: str) -> Optional[Dict[str, Any]]:
+def _chat(system: str, user: str, name: str = "llm") -> Optional[Dict[str, Any]]:
     key = os.environ.get("GROQ_API_KEY")
     if not key:
         return None
+    model, t0, usage, clean = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"), time.time(), None, PII.sub("[removed]", user)
     try:
         res = httpx.post(URL, timeout=25, headers={"Authorization": f"Bearer {key}"}, json={
-            "model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"), "temperature": 0.2,
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": PII.sub("[removed]", user)}],
+            "model": model, "temperature": 0.2, "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": clean}],
         })
         res.raise_for_status()
-        return json.loads(res.json()["choices"][0]["message"]["content"])
-    except Exception:  # network, quota, bad JSON: the caller falls back
+        body = res.json()
+        usage = body.get("usage")
+        out = json.loads(body["choices"][0]["message"]["content"])
+        fields = sorted((out.get("fields") or out).keys()) if isinstance(out, dict) else []
+        telemetry.llm_call(name, model, t0, time.time(), usage, True, fields=fields, prompt=clean, answer=out)
+        return out
+    except Exception as e:  # network, quota, bad JSON: the caller falls back
         log.warning("Groq call failed; using fallback", exc_info=True)
+        telemetry.llm_call(name, model, t0, time.time(), usage, False, error=f"{type(e).__name__}: {e}", prompt=clean)
         return None
 
 
@@ -92,7 +100,7 @@ def extract(text: str, style_ids: List[str]) -> Dict[str, Any]:
            "Include a field ONLY if the text states or clearly implies it, and give the exact quote. Never guess. "
            "Never output room sizes, dimensions or costs. Ask a question when something matters but is ambiguous "
            "(e.g. 'parents visit' could mean live-in or occasional). Text may be English, Hindi or Hinglish.")
-    out = _chat(sys, text)
+    out = _chat(sys, text, "extract_brief")
     if out and isinstance(out.get("fields"), dict):
         ev = out.get("evidence") or {}
         fields = {}
@@ -206,7 +214,7 @@ def _propose(brief_json: str) -> Optional[Dict[str, Any]]:
            '{"zones": {room_type: "front"|"middle"|"rear"}, "rationale": "one sentence"} for room types ' + ",".join(ZONE_TYPES) +
            ". Consider privacy gradient (public front, private rear), the plot facing, traditions and family needs. "
            "Output no numbers, sizes or dimensions.")
-    out = _chat(sys, brief_json)
+    out = _chat(sys, brief_json, "propose_arrangement")
     if not out or not isinstance(out.get("zones"), dict):
         return None
     zones = {k: v for k, v in out["zones"].items() if k in ZONE_TYPES and v in ("front", "middle", "rear")}
@@ -234,7 +242,7 @@ def exterior_changes(text: str, vocab: Dict[str, Any], current: Dict[str, Any]) 
              "'accent_colour' as #RRGGBB hex; when the user names a wall colour (e.g. 'white plaster'), set wall_colour too. Current choices: " + json.dumps(current) + ". Reply JSON: "
              '{"changes": {element: id or list or hex}, "unsupported": ["short phrases you could not map, e.g. swimming pool"], '
              '"reply": "one short sentence saying what you changed"}. Change only what was asked.')
-    out = _chat(sys_p, text)
+    out = _chat(sys_p, text, "exterior_changes")
     if out and isinstance(out.get("changes"), dict):
         return {"changes": out["changes"], "unsupported": [str(x)[:60] for x in out.get("unsupported") or []][:5],
                 "reply": str(out.get("reply") or "")[:200]}

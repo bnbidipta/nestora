@@ -54,3 +54,6 @@ backend/app/data/storage/houses/
 !frontend/public/*.png
 !frontend/app/*.png
 !docs/brand/**/*.png
+
+# MLflow run store (scripts/log_runs.py)
+data/mlruns/
