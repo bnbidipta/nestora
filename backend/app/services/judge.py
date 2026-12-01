@@ -35,7 +35,8 @@ class JudgeResult:
 def _rules(twin: HouseTwin) -> Dict[str, Any]:
     p = twin.plot
     road_m = twin.metadata.get("road_width_m", p.road_width_ft * FT)
-    return pack.rules(p.plot_width_ft * FT, p.plot_depth_ft * FT, road_m, twin.metadata.get("city", "mumbai"))
+    return pack.rules(p.plot_width_ft * FT, p.plot_depth_ft * FT, road_m, twin.metadata.get("city", "mumbai"),
+                      (twin.metadata.get("brief") or {}).get("overrides"))
 
 
 def _kind(name: str, rtype: str = None) -> str:
@@ -127,6 +128,8 @@ class JudgeService:
         if reach > room_out + 1e-6:
             result.add_failure("B_PROJECTION", f"Eaves/chhajjas project {reach} m, more than the {room_out} m setback allows.")
 
+        for k, o in (r.get("overridden") or {}).items():
+            result.add_warning("PRO_OVERRIDE", f"{k} set to {o['value']} instead of the code value by a verified professional ({o['by']}): {o['reason']}")
         hab_min = r["habitable_min_m2"] / SQFT
         hab_w = r["habitable_min_width_m"] / FT
         has_elder = twin.family.elders > 0

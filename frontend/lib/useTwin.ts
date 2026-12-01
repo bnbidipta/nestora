@@ -22,5 +22,13 @@ export function useTwin(houseId: string | undefined) {
     };
   }, [houseId]);
 
+  // while the full structural design runs in the background, refresh every few seconds until it is done
+  const checking = (twin?.metadata as any)?.structure_check?.status === 'running';
+  useEffect(() => {
+    if (!houseId || !checking) return;
+    const id = setInterval(() => { getHouse(houseId).then((t) => setTwin(t)).catch(() => {}); }, 4000);
+    return () => clearInterval(id);
+  }, [houseId, checking]);
+
   return { twin, error, loading: !twin && !error };
 }

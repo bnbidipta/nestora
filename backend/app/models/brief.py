@@ -59,7 +59,11 @@ class Brief(BaseModel):
     # training data, only with the user's analytics consent: what the description filled in (to compare with the brief
     # they finally saved) and, on the options board, their keep/discard rounds
     consent_training: bool = False
-    extracted: Dict[str, object] = Field(default_factory=dict, max_length=60)  # prefers keeping an open terrace on the top floor
+    extracted: Dict[str, object] = Field(default_factory=dict, max_length=60)
+    sewer_available: bool = True  # municipal sewer at the road; otherwise a septic tank and soak pit (IS 2470)
+    soil_sbc_kn_m2: Optional[float] = Field(default=None, ge=50, le=1000)  # from a soil test report; None = assume weakest
+    # code values changed by a verified professional: {rule: {value, reason, by}}; set only through the overrides API
+    overrides: Dict[str, Dict[str, object]] = Field(default_factory=dict, max_length=20)
     traditions: Dict[str, Strictness] = Field(default_factory=lambda: {"vaastu": "soft"})
     styles: List[str] = Field(default_factory=list, max_length=60)  # no cap: pick as many as you like
     styles_locked: bool = False  # true when the user picked styles by hand; swipes then don't override them

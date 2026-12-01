@@ -9,6 +9,8 @@ C1 = learned ranker (rank.py).
 import json
 import logging
 import random
+from concurrent.futures import ThreadPoolExecutor
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.models.brief import Brief
@@ -67,7 +69,7 @@ VARIANTS = 4  # layouts tried per strategy/arrangement/mirror; the most realisti
 def _learned_arrangements(brief: Brief) -> List[Dict[str, Any]]:
     """Room types per floor for the brief's first strategy -> learned arrangement (None if the model isn't installed)."""
     try:
-        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city)
+        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
         st = generator.strategies(brief, r)[0]
         prog = generator.program(brief, r, st["floors"], st["parking"], st["stilt"])
         floors: Dict[int, List[str]] = {}
@@ -87,7 +89,7 @@ def _solved(brief: Brief, prefs: Dict[str, float], scored, seed: int, on_each=No
     for c, e in sorted(scored, key=lambda x: -x[1]["score"]["total"]):
         best.setdefault(str(c["strategy"]), c)
     jobs = list(best.values())[:SOLVE]
-    r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city)
+    r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
     if not jobs:
         jobs = [{"strategy": s} for s in generator.strategies(brief, r)[:SOLVE]]
     rng = random.Random(seed)
@@ -196,7 +198,7 @@ def plot_check(w_ft: float, d_ft: float, road_m: float, city: str = "mumbai") ->
 def infeasible_reason(brief: Brief) -> str:
     from backend.app.services import pack
     W, D = brief.plot_width_ft * FT, brief.plot_depth_ft * FT
-    r = pack.rules(W, D, brief.road_width_m, brief.city)
+    r = pack.rules(W, D, brief.road_width_m, brief.city, brief.overrides)
     env = pack.envelope(W, D, r)
     return (f"After the required setbacks ({r['setback_front_m']} m front, {r['setback_side_m']} m sides, {r['setback_rear_m']} m rear) "
             f"the buildable area is only {env['width_m']:.1f} × {env['depth_m']:.1f} m. That is too small to fit a stair and "
@@ -371,7 +373,6 @@ VERSIONS = 10
 def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str]) -> Dict[str, Any]:
     prev = twin.metadata.get("chosen_candidate")
     if prev:  # keep the design this one replaces, so it can be restored
-        import time
         twin.metadata["versions"] = ([{"note": twin.metadata.get("last_note", "Earlier design"), "at": time.time(),
                                        "brief": twin.metadata.get("brief"), "cand": prev}] + twin.metadata.get("versions", []))[:VERSIONS]
     twin.metadata["last_note"] = trace[-1] if trace else "Design"
@@ -391,9 +392,39 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     if (twin.metadata.get("render") or {}).get("key") != key:
         twin.metadata["render"] = {"status": "queued", "key": key}
     trace.append(f"Judge: {'pass' if judge.passed else 'fail'} ({len(judge.failures)} failures, {len(judge.warnings)} warnings).")
+    # the quick structural estimate is already on the twin; the full design follows in the background
+    run = f"{cand['id']}:{time.time():.3f}"
+    twin.metadata["structure_check"] = {"status": "running", "run": run}
+    twin.metadata["sim"] = {"status": "queued", "key": run}  # EnergyPlus run picks it up (.github/workflows/simulate.yml)
     HouseTwinRepository.save(twin)
+    _STRUCT_POOL.submit(_design_structure, twin.house_id, brief, run)
     return {"success": judge.passed, "house_id": twin.house_id, "status": twin.status, "execution_trace": trace,
             "judge_summary": judge.to_dict(), "decisions": decisions}
+
+
+# at most two frame analyses at once; queued runs that a newer change superseded return immediately
+_STRUCT_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="structure")
+
+
+def _design_structure(house_id: str, brief: Brief, run: str) -> None:
+    """Background: full frame analysis and member design; saved only if no newer change has started its own run."""
+    from backend.app.services.engines import structure  # PyNite loads only here
+    try:
+        twin = HouseTwinRepository.get(house_id)
+        if not twin or (twin.metadata.get("structure_check") or {}).get("run") != run:
+            return
+        r = {**pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides),
+             **pack.structural(brief.city)}
+        d = structure.design(twin, r, brief.soil_sbc_kn_m2)
+        status = d.get("status", "done")
+    except Exception:  # the estimate stays; the check is reported as not done
+        log.warning("structural design failed", exc_info=True)
+        d, status = {}, "failed"
+    twin = HouseTwinRepository.get(house_id)
+    if twin and (twin.metadata.get("structure_check") or {}).get("run") == run:
+        twin.structural_design = d
+        twin.metadata["structure_check"] = {"status": status, "run": run}
+        HouseTwinRepository.save(twin)
 
 
 def commit_edit(house_id: str, brief: Brief, cand: Dict[str, Any], note: str) -> Dict[str, Any]:

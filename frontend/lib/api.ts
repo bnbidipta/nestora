@@ -131,6 +131,8 @@ export interface Brief {
   terrace_garden: boolean;
   consent_training?: boolean;
   extracted?: Record<string, unknown>;
+  sewer_available?: boolean;
+  soil_sbc_kn_m2?: number | null;
   traditions: Record<string, Strictness>;
   styles: string[];
   styles_locked: boolean;
