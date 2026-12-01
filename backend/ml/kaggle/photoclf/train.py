@@ -50,6 +50,8 @@ for i in range(0, len(files), BS):
     x = proc(images=ims, return_tensors="pt").to(dev)
     with torch.no_grad():
         e = model.get_image_features(pixel_values=x["pixel_values"].to(model.dtype))
+    if not torch.is_tensor(e):  # newer transformers return an output object
+        e = e.pooler_output
     e = torch.nn.functional.normalize(e.float(), dim=-1)
     emb[i:i + len(ims)] = e.cpu().numpy()
     if i % (BS * 50) == 0:
