@@ -122,11 +122,12 @@ def build_structure(brief: Brief, cand: Dict[str, Any]) -> Structure:
             ty = ((y - ys[j - 1]) if j else 0) / 2 + ((ys[j + 1] - y) if j + 1 < len(ys) else 0) / 2
             p_kn = tx * ty * LOAD_KN_M2 * n_floors
             ac = 1.5 * p_kn * 1000 / CONC_N_MM2
-            depth = max(r["min_column_mm"], int(math.ceil(ac / 230 / 25) * 25))
+            wid = max(230, r["min_column_mm"])  # IS 13920:2016 cl. 7.1.1: at least 300 mm in seismic zones III-V
+            depth = max(wid, int(math.ceil(ac / wid / 25) * 25))
             cols.append(Column(
-                x=round(x / FT, 2), y=round(y / FT, 2), size_mm=230, size_y_mm=depth, load_tons=round(p_kn / 9.81, 1),
+                x=round(x / FT, 2), y=round(y / FT, 2), size_mm=wid, size_y_mm=depth, load_tons=round(p_kn / 9.81, 1),
                 reason=f"Tributary {tx * ty:.1f} m² × {LOAD_KN_M2:.0f} kN/m² × {n_floors} floor(s) = {p_kn:.0f} kN; factored 1.5×, "
-                       f"IS 456 cl. 39.3 short column at 1% steel → 230×{depth} mm (preliminary)."))
+                       f"IS 456 cl. 39.3 short column at 1% steel, at least {wid} mm (IS 13920 cl. 7.1.1) → {wid}×{depth} mm (preliminary)."))
     beams: List[Beam] = []
     for line, others in ((xs, ys), (ys, xs)):
         for a, b in zip(others, others[1:]):
