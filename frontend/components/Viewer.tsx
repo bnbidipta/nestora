@@ -11,6 +11,7 @@ import { track } from '@/lib/analytics';
 import { area, len, lenShort, loadRegional, plotArea, useLengthUnit } from '@/lib/units';
 import { FILL, fitLabel, roomName } from '@/lib/rooms';
 import { MepLayer, MepLegend, MepOverlay } from '@/components/MepLayer';
+import StructurePanel from '@/components/StructurePanel';
 import Elevation from '@/components/Elevation';
 import WhatIf from '@/components/WhatIf';
 import PhotoRender from '@/components/PhotoRender';
@@ -232,7 +233,7 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
                 : LAYERS.includes(mode) && <Overlay mode={mode as LayerMode} twin={twin} floor={floorNo} toScreen={(x, y) => [px(x), PD - sbFront - y]} />}
               {mode === 'structure' && twin.structure.columns.map((c, i) => (
                 <rect key={i} x={px(c.x) - 0.4} y={PD - sbFront - c.y - 0.4} width={0.8} height={((c.size_y_mm ?? 230) / 304.8)} fill="#1D4ED8">
-                  <title>{`C${i + 1}: 230×${c.size_y_mm ?? 230} mm, ${c.load_tons} t`}</title>
+                  <title>{`C${i + 1}: ${c.size_mm}×${c.size_y_mm ?? c.size_mm} mm, ${c.load_tons} t`}</title>
                 </rect>
               ))}
               <text x={PW / 2} y={PD + 2.6} textAnchor="middle" fontSize={1.2} fill="#64748B">Road ({twin.plot.orientation} side) · plot {lenShort(PW, u)}×{lenShort(PD, u)} · dashed orange = setback line</text>
@@ -253,6 +254,7 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
       </div>
 
       <aside className="w-full rounded-2xl border border-line bg-card p-5 print:mt-6 print:border-0 print:bg-card print:text-ink">
+        {mode === 'structure' && <div className="mb-4"><p className="mb-2 tabular-nums text-[10px] uppercase text-terra">Structural design</p><StructurePanel twin={twin} /></div>}
         {room ? (
           <div className="space-y-3">
             <p className="tabular-nums text-[10px] uppercase text-terra">Selected room</p>

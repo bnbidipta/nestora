@@ -60,8 +60,8 @@ def parse(out, err=""):
 
 def clean(x):
     """Keep only in-vocabulary values."""
-    out = {"file": x.get("file"), "house": bool(x.get("house")), "style": x.get("style") if x.get("style") in STYLES else None,
-           "roof_form": x.get("roof_form") if x.get("roof_form") in ROOFS else None,
+    out = {"file": x.get("file"), "house": bool(x.get("house")), "style": x.get("style") if isinstance(x.get("style"), str) and x["style"] in STYLES else None,
+           "roof_form": x.get("roof_form") if isinstance(x.get("roof_form"), str) and x["roof_form"] in ROOFS else None,
            "storeys": x.get("storeys") if isinstance(x.get("storeys"), int) and 0 < x["storeys"] < 8 else None,
            "confidence": float(x.get("confidence") or 0)}
     for k, v in VOCAB.items():
@@ -70,7 +70,8 @@ def clean(x):
             vals = val if isinstance(val, list) else [val]
             out[k] = [w for w in vals if w in v["options"]][:2] or None
         else:
-            out[k] = val if val in v["options"] else None
+            val = val[0] if isinstance(val, list) and val else val  # a list where one value was asked: take the first
+            out[k] = val if isinstance(val, str) and val in v["options"] else None
     return out
 
 

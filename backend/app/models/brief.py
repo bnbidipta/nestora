@@ -55,7 +55,11 @@ class Brief(BaseModel):
     compact: bool = False
     # the user's own minimum floor area (m2) per room type or room id, e.g. {"bedroom": 12, "kitchen": 8}; never below code
     room_sizes: Dict[str, float] = Field(default_factory=dict, max_length=20)
-    terrace_garden: bool = False  # prefers keeping an open terrace on the top floor
+    terrace_garden: bool = False
+    sewer_available: bool = True  # municipal sewer at the road; otherwise a septic tank and soak pit (IS 2470)
+    soil_sbc_kn_m2: Optional[float] = Field(default=None, ge=50, le=1000)  # from a soil test report; None = assume weakest
+    # code values changed by a verified professional: {rule: {value, reason, by}}; set only through the overrides API
+    overrides: Dict[str, Dict[str, object]] = Field(default_factory=dict, max_length=20)  # prefers keeping an open terrace on the top floor
     traditions: Dict[str, Strictness] = Field(default_factory=lambda: {"vaastu": "soft"})
     styles: List[str] = Field(default_factory=list, max_length=60)  # no cap: pick as many as you like
     styles_locked: bool = False  # true when the user picked styles by hand; swipes then don't override them

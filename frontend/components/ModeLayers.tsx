@@ -155,6 +155,37 @@ export function RoomDetail({ mode, twin, room }: { mode: LayerMode; twin: HouseT
         <KV k="Connected load" v={`${t.mep_routes?.connected_load_kw ?? '—'} kW`} />
         <KV k="Pump head" v={`${twin.mep.pump_head_m} m`} />
         <KV k="Water main / branch" v={`${t.mep_routes?.main_water_mm} / ${t.mep_routes?.branch_water_mm} mm`} />
+        {t.mep_routes?.storage && <KV k="Overhead tank / sump" v={`${t.mep_routes.storage.overhead_tank_l} / ${t.mep_routes.storage.sump_l} L`} />}
+        {t.mep_routes?.storage && <p className="mt-0.5 text-muted">{t.mep_routes.storage.why}</p>}
+        {t.mep_routes?.rainwater && <KV k="Roof water" v={t.mep_routes.rainwater.to} />}
+        {t.mep_routes?.main_mcb_a && <KV k="Main switch" v={`${t.mep_routes.main_mcb_a} A MCB + ${t.mep_routes.rccb_ma} mA RCCB, ${t.mep_routes.earth_pits} earth pits`} />}
+        {t.mep_routes?.circuits?.length > 0 && (
+          <details className="mt-2">
+            <summary className="cursor-pointer font-medium">Circuits ({t.mep_routes.circuits.length})</summary>
+            <table className="mt-1 w-full text-left tabular-nums">
+              <thead className="text-muted"><tr><th>#</th><th>Feeds</th><th>Load</th><th>Wire</th><th>MCB</th></tr></thead>
+              <tbody>
+                {t.mep_routes.circuits.map((c: any) => (
+                  <tr key={c.id} className="border-t border-line align-top">
+                    <td>{c.id}</td>
+                    <td>{c.kind === 'lighting' ? `${c.points.length} lights, fans, sockets` : `${c.kind}: ${[...new Set(c.points.map((p: any) => p.room))].join(', ')}`}</td>
+                    <td>{c.load_w} W</td><td>{c.wire_mm2} mm²</td><td>{c.mcb_a} A</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        )}
+        {t.mep_routes?.rules?.length > 0 && (
+          <details className="mt-2">
+            <summary className="cursor-pointer font-medium">Rules applied</summary>
+            <ul className="mt-1 space-y-1">
+              {t.mep_routes.rules.map((r: any, i: number) => (
+                <li key={i}>{r.rule} <span className="text-muted">({r.source}{r.verified ? '' : ', to be checked'})</span></li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
     );
   }

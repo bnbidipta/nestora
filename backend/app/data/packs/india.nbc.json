@@ -1,0 +1,344 @@
+{
+  "city": "india",
+  "authority": "National Building Code of India 2016 and Indian Standards (base layer)",
+  "pack_version": "0.1",
+  "verified": false,
+  "min_room": {
+    "habitable_area_m2": {
+      "value": 9.5,
+      "unit": "m2",
+      "source": "DCPR 2034, Reg. 37(1)(a) & NBC 2016 Part 3 Clause 4.5.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum carpet area for any habitable room (approx 102.25 sqft)."
+    },
+    "habitable_min_width_m": {
+      "value": 2.4,
+      "unit": "m",
+      "source": "DCPR 2034, Reg. 37(1)(b) & NBC 2016 Part 3 Clause 4.5.2",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear width of habitable room (approx 7 ft 10 in)."
+    },
+    "habitable_other_area_m2": {
+      "value": 7.5,
+      "unit": "m2",
+      "source": "NBC 2016 Part 3 Clause 8.1.1",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Where a dwelling has two or more habitable rooms, one must meet habitable_area_m2 and the others may be 7.5 m2 (approx 80.7 sqft)."
+    },
+    "habitable_other_min_width_m": {
+      "value": 2.1,
+      "unit": "m",
+      "source": "NBC 2016 Part 3 Clause 8.1.1",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Minimum width of the second and further habitable rooms."
+    },
+    "kitchen_area_m2": {
+      "value": 5.5,
+      "unit": "m2",
+      "source": "DCPR 2034, Reg. 37(2)(a) & NBC 2016 Part 3 Clause 4.6.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum kitchen area where separate dining is provided (approx 59.2 sqft). Minimum width 1.8m."
+    },
+    "toilet_area_m2": {
+      "value": 2.6,
+      "unit": "m2",
+      "source": "DCPR 2034, Reg. 37(3)(a) & NBC 2016 Part 3 Clause 4.8.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum combined bath and WC area (approx 28.0 sqft). For independent WC: 1.1 sqm; independent bath: 1.5 sqm."
+    },
+    "ceiling_height_m": {
+      "value": 2.75,
+      "unit": "m",
+      "source": "DCPR 2034, Reg. 37(1)(c) & NBC 2016 Part 3 Clause 4.5.3",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear height from finished floor to ceiling soffit in habitable rooms. For bath/WC: minimum 2.2m."
+    }
+  },
+  "ventilation": {
+    "window_to_floor_ratio": {
+      "value": 0.1,
+      "unit": "ratio",
+      "source": "DCPR 2034, Reg. 37(19) & NBC 2016 Part 8 Clause 4",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Total unobstructed window/ventilator area opening directly to open air must be >= 10% of floor area, with at least 50% openable."
+    }
+  },
+  "doors_mm": {
+    "main": {
+      "value": 1000,
+      "unit": "mm",
+      "source": "NBC 2016 Part 4 / Part 3 Clause 4.12 & DCPR 2034 Reg. 37(18)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear doorway opening width for main entrance door. Height >= 2000 mm."
+    },
+    "habitable": {
+      "value": 900,
+      "unit": "mm",
+      "source": "NBC 2016 Part 3 Clause 4.12.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear width for internal habitable bedroom doors. Height >= 2000 mm."
+    },
+    "toilet": {
+      "value": 750,
+      "unit": "mm",
+      "source": "NBC 2016 Part 3 Clause 4.12.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear width for bathroom and water closet doors. Height >= 2000 mm."
+    }
+  },
+  "stair": {
+    "min_width_m": {
+      "value": 0.9,
+      "unit": "m",
+      "source": "DCPR 2034, Reg. 37(18)(b) & NBC 2016 Part 4 Table 7",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum width of interior staircase for single-family residential low-rise."
+    },
+    "max_riser_mm": {
+      "value": 175,
+      "unit": "mm",
+      "source": "DCPR 2034, Reg. 37(18)(c) & NBC 2016 Part 4 Clause 4.4.2.4.3",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Maximum riser height for residential stairs."
+    },
+    "min_tread_mm": {
+      "value": 250,
+      "unit": "mm",
+      "source": "DCPR 2034, Reg. 37(18)(d) & NBC 2016 Part 4 Clause 4.4.2.4.4",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum tread width without nosing for residential stairs."
+    }
+  },
+  "structural": {
+    "min_column_mm": {
+      "value": 300,
+      "unit": "mm",
+      "source": "IS 456:2000, Cl. 26.5.3.1 & IS 13920:2016, Cl. 7.1.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "IS 13920:2016 cl. 7.1.1: the smallest column dimension is at least 300 mm or 20 x the largest beam bar diameter (earlier 200 mm). Applies to ductile frames in Zones III-V; Mumbai is Zone III."
+    },
+    "span_depth_ratio": {
+      "value": 16.0,
+      "unit": "ratio",
+      "source": "IS 456:2000, Cl. 23.2.1 (Basic ratio is 20 for simply supported; 16 provides conservative deflection control)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Effective span-to-depth thumb rule for deflection limit states under residential live loading."
+    },
+    "seismic_zone_factor": {
+      "value": 0.16,
+      "unit": "factor",
+      "source": "IS 1893 (Part 1):2016 Table 3; set per city (zone)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "basic_wind_speed_ms": {
+      "value": 44,
+      "unit": "m/s",
+      "source": "IS 875 (Part 3):2015 Annex A; set per city",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "snow_load_kn_m2": {
+      "value": 0.0,
+      "unit": "kN/m2",
+      "source": "IS 875 (Part 4):1987; only hill regions have snow load",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "0 unless the city pack sets it"
+    },
+    "live_load_kn_m2": {
+      "value": 2.0,
+      "unit": "kN/m2",
+      "source": "IS 875 (Part 2):1987 Table 1, residential rooms",
+      "verified": true,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "roof_live_load_kn_m2": {
+      "value": 1.5,
+      "unit": "kN/m2",
+      "source": "IS 875 (Part 2):1987 cl. 4.1, accessible flat roof",
+      "verified": true,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "floor_finish_kn_m2": {
+      "value": 1.0,
+      "unit": "kN/m2",
+      "source": "Common practice (finish + services)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "concrete_grade_mpa": {
+      "value": 25,
+      "unit": "N/mm2",
+      "source": "IS 456:2000 Table 5 (moderate/severe exposure: M25 minimum for RCC)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "steel_grade_mpa": {
+      "value": 500,
+      "unit": "N/mm2",
+      "source": "IS 1786 Fe 500D, common practice",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "clear_cover_mm": {
+      "value": {
+        "slab": 20,
+        "beam": 25,
+        "column": 40,
+        "footing": 50
+      },
+      "unit": "mm",
+      "source": "IS 456:2000 cl. 26.4",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    }
+  },
+  "services": {
+    "water_lpcd": {
+      "value": 150,
+      "unit": "l/person/day",
+      "source": "NBC 2016 Part 9 Sec 1: 150-200 for houses (135 for MIG/LIG/EWS)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "storage_days": {
+      "value": 1,
+      "unit": "days",
+      "source": "Common practice, one day each in the overhead tank and the sump",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "lighting_circuit_points": {
+      "value": 10,
+      "unit": "points",
+      "source": "NBC Part 8 Sec 2 (2005 text): at most 10 points of lights, fans and 6 A sockets",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "lighting_circuit_w": {
+      "value": 800,
+      "unit": "W",
+      "source": "NBC Part 8 Sec 2 (2005 text)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "power_sockets_per_circuit": {
+      "value": 2,
+      "unit": "sockets",
+      "source": "Common practice for 16 A circuits",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "rccb_ma": {
+      "value": 30,
+      "unit": "mA",
+      "source": "IS 3043 / CEA safety regulations (unverified)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "earth_pits": {
+      "value": 2,
+      "unit": "pits",
+      "source": "Common practice (IS 3043)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "rainwater_harvesting_plot_m2": {
+      "value": 500,
+      "unit": "m2",
+      "source": "DCPR 2034 (Mumbai) threshold; set per city",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "septic_lpcd_sewage": {
+      "value": 120,
+      "unit": "l/person/day",
+      "source": "IS 2470 (Part 1):1985, about 80% of water supply",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "septic_detention_days": {
+      "value": 1,
+      "unit": "days",
+      "source": "IS 2470 (Part 1):1985 cl. 3: 24-48 h detention",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "septic_desludge_years": {
+      "value": 2,
+      "unit": "years",
+      "source": "IS 2470 (Part 1):1985",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    },
+    "heights_ft": {
+      "value": {
+        "switchboard": 4.0,
+        "socket": 1.0,
+        "kitchen_socket": 3.6,
+        "ac": 7.0,
+        "geyser": 6.0,
+        "water_run": 1.0,
+        "drain_run": -0.75,
+        "ceiling_gap": 0.9
+      },
+      "unit": "ft",
+      "source": "Common Indian practice (not code values)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": ""
+    }
+  },
+  "safety_locked": [
+    "stair_min_width_m",
+    "stair_max_riser_mm",
+    "stair_min_tread_mm",
+    "door_main_mm",
+    "min_column_mm",
+    "span_depth_ratio",
+    "seismic_zone_factor",
+    "basic_wind_speed_ms",
+    "snow_load_kn_m2",
+    "max_height_m",
+    "min_safety_factor",
+    "soil_bearing_kn_m2",
+    "max_beam_span_m",
+    "window_ratio"
+  ]
+}
