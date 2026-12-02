@@ -158,8 +158,8 @@ def keyword_extract(text: str) -> Dict[str, Any]:
         f["elders"] = 1 if not _has(t, ["grandparents", "parents", "in-laws"]) else 2
     if _has(t, ["knee", "wheelchair", "walker", "arthritis", "can't climb", "cannot climb", "no stairs"]):
         f["elder_mobility_issue"] = True
-    if _has(t, ["toddler", "baby", "kid", "child", "son", "daughter"]):
-        f["kids"] = 1
+    if _has(t, ["toddler", "baby", "kid", "kids", "child", "children", "son", "sons", "daughter", "daughters"]):
+        f["kids"] = _count(t, r"(?:kids?|children|child|sons?|daughters?)") or 1
     if _has(t, ["dog", "cat", "pet", "puppy"]):
         f["pets"] = True
     if _has(t, ["wfh", "work from home", "home office", "remote work", "study room"]):
@@ -174,8 +174,26 @@ def keyword_extract(text: str) -> Dict[str, Any]:
         f["parking"] = "car"
     if _has(t, ["strict vaastu", "vaastu strict", "100% vaastu", "strict vastu"]):
         f["traditions"] = {"vaastu": "strict"}
+    fl = _count(t, r"(?:floors?|stor(?:e)?ys?)")
+    g = re.search(r"\bg\s*\+\s*(\d)\b", t)
+    if g or fl:
+        f["floors_wanted"] = min(5, int(g.group(1)) + 1 if g else fl)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr)\b", t)
+    if m:
+        f["budget_inr"] = float(m.group(1)) * (1e7 if m.group(2).startswith("cr") else 1e5)
     f.update(_rooms_and_plot(text))
     return {"fields": f, "evidence": {}, "questions": [], "source": "keywords"}
+
+
+NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "a": 1, "an": 1, "single": 1, "double": 2}
+
+
+def _count(t: str, noun: str) -> int:
+    """The number written just before a noun: '2 kids', 'two kids' -> 2; 0 when there is none."""
+    m = re.search(r"\b(\d|" + "|".join(NUM) + r")\s+(?:\w+\s+)?" + noun + r"\b", t)
+    if not m:
+        return 0
+    return int(m.group(1)) if m.group(1).isdigit() else NUM[m.group(1)]
 
 
 ZONE_TYPES = ("living", "kitchen", "dining", "bedroom", "bedroom_master", "study", "puja", "toilet", "lounge", "balcony", "entrance")

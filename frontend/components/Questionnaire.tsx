@@ -21,7 +21,7 @@ const DEFAULT: Brief = {
   terrace_garden: false, traditions: { vaastu: 'soft' }, styles: [], styles_locked: false, free_text: '',
 };
 
-const STEPS = ['Plot', 'Household', 'Rooms', 'Cultural preferences', 'Style', 'Budget & words'] as const;
+const STEPS = ['Plot', 'Household', 'Rooms', 'Cultural preferences', 'Style', 'Budget'] as const;
 // Road direction (8 points) -> the plot side the generator orients to.
 // ponytail: diagonals snap clockwise to a cardinal side; carry the 8-point value to the backend when Vaastu rules need it.
 const DIRS = [['N', 'North'], ['NE', 'North-east'], ['E', 'East'], ['SE', 'South-east'], ['S', 'South'], ['SW', 'South-west'], ['W', 'West'], ['NW', 'North-west']] as const;
@@ -108,11 +108,27 @@ export default function Questionnaire() {
       return { ...x, styles: next, styles_locked: next.length > 0 };
     });
 
+  // a field still holding the value read from the description shows a tag; editing it removes the tag
+  const fromText = (k: string) => !!extracted && k in extracted.fields
+    && JSON.stringify((b as any)[k]) === JSON.stringify((extracted.fields as any)[k]);
+  const tl = (k: string, label: string) => (fromText(k) ? `${label} · from your description` : label);
+
   const readWords = async () => {
     setBusy(true);
     setError(null);
     try {
-      setExtracted(await extractBrief(b.free_text));
+      const r = await extractBrief(b.free_text);
+      // the form asks some things differently from the brief: map them so they show (and get tagged) where they are asked
+      const f: Partial<Brief> = { ...r.fields };
+      if (f.parking === 'car') f.cars = Math.max(1, b.cars);
+      if (f.parking === 'none') { f.cars = 0; f.two_wheelers = 0; }
+      if (f.elders != null && !b.elder_couples && !b.elder_singles) { f.elder_couples = Math.floor(f.elders / 2); f.elder_singles = f.elders % 2; }
+      r.fields = f;
+      setB((x) => ({ ...x, ...f }));  // prefilled; every field stays editable, unsure ones are left as they were
+      const rw = r.fields.road_width_m, fc = r.fields.facing;  // these two selects keep their own state
+      if (rw) setRoadKind(rw <= 7 ? 'lane' : rw >= 12 ? 'main' : 'street');
+      if (fc) setRoadDir(fc);
+      setExtracted(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read that.');
     } finally {
@@ -169,30 +185,59 @@ export default function Questionnaire() {
       <section className="rounded-2xl bg-card p-6 text-ink shadow-xl sm:p-8">
         {step === 0 && (
           <div className="space-y-6">
+            <Header title="Tell us about your home" info="Optional. Describe it in your own words and we fill in the questions that follow; you can change anything we got wrong." />
+            <TextArea label="In your own words" rows={5} value={b.free_text} onChange={(v) => set('free_text', v)}
+              placeholder="e.g. 30x40 plot in Andheri, east facing. Me, my wife, two kids and my mother, who has knee pain and can't climb stairs. Two floors, closed kitchen, a puja room, parking for one car. Budget about 60 lakh."
+              info="English, Hindi or Hinglish. Don't include names or phone numbers." />
+            <button type="button" onClick={readWords} disabled={busy || !b.free_text.trim()}
+              className="inline-flex items-center gap-2 rounded-2xl border border-green bg-card px-4 py-2 text-sm font-semibold text-green hover:bg-paper2 disabled:opacity-50">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Fill in my answers
+            </button>
+            {extracted && (
+              <div role="status" className="rounded-xl border border-line bg-paper2 p-4 text-sm text-ink">
+                <p className="font-semibold">{Object.keys(extracted.fields).length
+                  ? `We filled in ${Object.keys(extracted.fields).length} answers from your words. They are marked “from your description”; change anything we got wrong.`
+                  : "We couldn't pick out anything specific; please answer the questions below."}</p>
+                {Object.keys(extracted.fields).length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {Object.entries(extracted.fields).map(([k, v]) => (
+                      <li key={k}><strong>{FIELD_LABEL[k] ?? k}:</strong> {humanize(v)}
+                        {extracted.evidence[k] && <span className="text-muted"> — “{extracted.evidence[k]}”</span>}</li>
+                    ))}
+                  </ul>
+                )}
+                {extracted.questions.length > 0 && (
+                  <div className="mt-3 text-ink/80">
+                    <p className="font-semibold">Worth clarifying:</p>
+                    <ul className="list-disc pl-5">{extracted.questions.map((q) => <li key={q}>{q}</li>)}</ul>
+                  </div>
+                )}
+              </div>
+            )}
             <Header title="Your plot" />
             <div className="grid gap-5 sm:grid-cols-2">
-              <Select label="What are you planning?" value={b.build_type} onChange={(v) => set('build_type', v)} options={[
+              <Select label={tl('build_type', 'What are you planning?')} value={b.build_type} onChange={(v) => set('build_type', v)} options={[
                 { value: 'new_plot', label: 'New house on a plot' },
                 { value: 'renovation', label: 'Renovate a house (coming soon)' },
                 { value: 'flat_interior', label: 'Flat interiors (coming soon)' },
               ]} />
-              <Select label="City" value={b.city} onChange={(v) => set('city', v)}
+              <Select label={tl('city', 'City')} value={b.city} onChange={(v) => set('city', v)}
                 options={[{ value: 'mumbai', label: 'Mumbai' }, { value: 'pune', label: 'Pune (coming soon)' }, { value: 'bengaluru', label: 'Bengaluru (coming soon)' },
                   { value: 'delhi', label: 'Delhi NCR (coming soon)' }, { value: 'other', label: 'Somewhere else (coming soon)' }]} />
               <PlotSize widthFt={b.plot_width_ft} lengthFt={b.plot_depth_ft} onChange={(w, l) => setB((x) => ({ ...x, plot_width_ft: w, plot_depth_ft: l }))} />
               {!sizeOk && <p role="alert" className="text-sm text-red-700 sm:col-span-2">The plot must be 15–200 ft (5–60 m) wide and 15–300 ft (5–90 m) long.</p>}
               {sizeOk && fit && !fit.ok && <p role="alert" className="text-sm text-red-700 sm:col-span-2">This plot is too small for a home, even a compact one-storey one. {fit.reason}</p>}
-              <Select label="Which side of the plot is the road on?" value={roadDir}
+              <Select label={tl('facing', 'Which side of the plot is the road on?')} value={roadDir}
                 onChange={(v) => { setRoadDir(v); set('facing', SNAP[v]); }}
                 options={[...DIRS.map(([value, label]) => ({ value: value as string, label })), { value: 'unsure', label: 'Not sure' }]} />
-              <Select label="Road in front" value={roadKind} onChange={(v) => { setRoadKind(v); set('road_width_m', ROAD_M[v]); }}
+              <Select label={tl('road_width_m', 'Road in front')} value={roadKind} onChange={(v) => { setRoadKind(v); set('road_width_m', ROAD_M[v]); }}
                 info="The width of the road decides how many floors and how much built-up area the building rules allow."
                 options={[{ value: 'lane', label: 'Narrow lane' }, { value: 'street', label: 'Normal street' }, { value: 'main', label: 'Main road' }, { value: 'unsure', label: 'Not sure' }]} />
-              <Select label="Soil" value={b.soil} onChange={(v) => set('soil', v)} info="Not sure? Keep the default: we assume the weakest common soil, which is the safe choice."
+              <Select label={tl('soil', 'Soil')} value={b.soil} onChange={(v) => set('soil', v)} info="Not sure? Keep the default: we assume the weakest common soil, which is the safe choice."
                 options={[{ value: 'black_cotton', label: "Don't know" }, { value: 'red_soil', label: 'Red / murrum soil' }, { value: 'hard_rock', label: 'Hard rock' }, { value: 'coastal', label: 'Coastal / reclaimed' }]} />
               <div className="hidden sm:block" />
-              <Toggle label="Corner plot" info="Roads on two sides." checked={b.corner_plot} onChange={(v) => set('corner_plot', v)} />
-              <Toggle label="The street floods in monsoon" info="We raise the plinth and add steps plus a ramp." checked={b.flood_prone} onChange={(v) => set('flood_prone', v)} />
+              <Toggle label={tl('corner_plot', 'Corner plot')} info="Roads on two sides." checked={b.corner_plot} onChange={(v) => set('corner_plot', v)} />
+              <Toggle label={tl('flood_prone', 'The street floods in monsoon')} info="We raise the plinth and add steps plus a ramp." checked={b.flood_prone} onChange={(v) => set('flood_prone', v)} />
               <Toggle label="Municipal sewer at the road" info="If there is none, we add a septic tank and soak pit sized for your family (IS 2470)." checked={b.sewer_available ?? true} onChange={(v) => set('sewer_available', v)} />
               <NumberField label="Soil test: safe bearing capacity (optional)" unit="kN/m²" min={0} max={1000} step={10} placeholder="No test yet"
                 value={b.soil_sbc_kn_m2 ?? NaN} onChange={(v) => set('soil_sbc_kn_m2', Number.isFinite(v) && v >= 50 ? v : null)}
@@ -205,17 +250,17 @@ export default function Questionnaire() {
           <div className="space-y-6">
             <Header title="Who will live here?" />
             <div className="grid gap-5 sm:grid-cols-2">
-              <NumberField label="Couples" value={b.couples ?? 0} min={0} max={6} onChange={(v) => set('couples', v)} />
-              <NumberField label="Single adults" value={b.singles ?? 0} min={0} max={12} onChange={(v) => set('singles', v)} />
-              <NumberField label="Elder couples" value={b.elder_couples ?? 0} min={0} max={3} onChange={(v) => set('elder_couples', v)} />
-              <NumberField label="Single elders" value={b.elder_singles ?? 0} min={0} max={6} onChange={(v) => set('elder_singles', v)} />
-              <NumberField label="Children" value={b.kids} min={0} max={8} onChange={(v) => set('kids', v)} />
-              <NumberField label="Bedrooms" value={beds} min={1} max={9} onChange={(v) => set('bedrooms', Number.isFinite(v) ? Math.max(1, v - (b.guest_room ? 1 : 0)) : null)}
+              <NumberField label={tl('couples', 'Couples')} value={b.couples ?? 0} min={0} max={6} onChange={(v) => set('couples', v)} />
+              <NumberField label={tl('singles', 'Single adults')} value={b.singles ?? 0} min={0} max={12} onChange={(v) => set('singles', v)} />
+              <NumberField label={tl('elder_couples', 'Elder couples')} value={b.elder_couples ?? 0} min={0} max={3} onChange={(v) => set('elder_couples', v)} />
+              <NumberField label={tl('elder_singles', 'Single elders')} value={b.elder_singles ?? 0} min={0} max={6} onChange={(v) => set('elder_singles', v)} />
+              <NumberField label={tl('kids', 'Children')} value={b.kids} min={0} max={8} onChange={(v) => set('kids', v)} />
+              <NumberField label={tl('bedrooms', 'Bedrooms')} value={beds} min={1} max={9} onChange={(v) => set('bedrooms', Number.isFinite(v) ? Math.max(1, v - (b.guest_room ? 1 : 0)) : null)}
                 info={`We suggest ${suggestedBeds}: one per couple, single adult, elder couple or single elder, and one per two children${b.guest_room ? ', plus the guest room' : ''}. Change it if you like.`} />
-              <NumberField label="People working or studying from home" value={b.wfh_people} min={0} max={8} onChange={(v) => set('wfh_people', v)} />
-              <Toggle label="Someone has trouble with stairs" info="They get a ground-floor bedroom, wider doors and step-free access." checked={b.elder_mobility_issue} onChange={(v) => set('elder_mobility_issue', v)} />
-              <Toggle label="Pets" checked={b.pets} onChange={(v) => set('pets', v)} />
-              <Toggle label="Joint family" info="Several households sharing the house." checked={b.joint_family} onChange={(v) => set('joint_family', v)} />
+              <NumberField label={tl('wfh_people', 'People working or studying from home')} value={b.wfh_people} min={0} max={8} onChange={(v) => set('wfh_people', v)} />
+              <Toggle label={tl('elder_mobility_issue', 'Someone has trouble with stairs')} info="They get a ground-floor bedroom, wider doors and step-free access." checked={b.elder_mobility_issue} onChange={(v) => set('elder_mobility_issue', v)} />
+              <Toggle label={tl('pets', 'Pets')} checked={b.pets} onChange={(v) => set('pets', v)} />
+              <Toggle label={tl('joint_family', 'Joint family')} info="Several households sharing the house." checked={b.joint_family} onChange={(v) => set('joint_family', v)} />
             </div>
           </div>
         )}
@@ -224,31 +269,31 @@ export default function Questionnaire() {
           <div className="space-y-6">
             <Header title="Rooms and how you live" />
             <div className="grid gap-5 sm:grid-cols-2">
-              <NumberField label="Floors" value={b.floors_wanted} min={1} max={5} onChange={(v) => setB((x) => ({ ...x, floors_wanted: v, lift: v >= LIFT_FROM ? 'lift' : x.lift }))}
+              <NumberField label={tl('floors_wanted', 'Floors')} value={b.floors_wanted} min={1} max={5} onChange={(v) => setB((x) => ({ ...x, floors_wanted: v, lift: v >= LIFT_FROM ? 'lift' : x.lift }))}
                 info={`Counting the ground floor. The building rules for your plot and road set the maximum. A lift is required from ${LIFT_FROM} floors.`} />
               {b.floors_wanted >= LIFT_FROM ? (
                 <Select label="Lift" value="lift" onChange={() => {}} info={`Required from ${LIFT_FROM} floors.`} options={[{ value: 'lift', label: 'Lift (required)' }]} />
               ) : b.floors_wanted > 1 ? (
-                <Select label="Lift" value={b.lift} onChange={(v) => set('lift', v)} info={elderCount > 0 ? 'Recommended, since elders live here.' : undefined}
+                <Select label={tl('lift', 'Lift')} value={b.lift} onChange={(v) => set('lift', v)} info={elderCount > 0 ? 'Recommended, since elders live here.' : undefined}
                   options={[{ value: 'none', label: 'No lift' }, { value: 'shaft', label: 'Leave space for a lift later' }, { value: 'lift', label: 'Lift now' }]} />
               ) : <div className="hidden sm:block" />}
-              <NumberField label="Cars" value={b.cars} min={0} max={4} onChange={(v) => setB((x) => ({ ...x, cars: v, parking: parkingOf(v, x.two_wheelers) }))} />
-              <NumberField label="Two-wheelers" value={b.two_wheelers} min={0} max={6} onChange={(v) => setB((x) => ({ ...x, two_wheelers: v, parking: parkingOf(x.cars, v) }))} />
-              <Select label="Kitchen" value={b.kitchen} onChange={(v) => set('kitchen', v)}
+              <NumberField label={tl('cars', 'Cars')} value={b.cars} min={0} max={4} onChange={(v) => setB((x) => ({ ...x, cars: v, parking: parkingOf(v, x.two_wheelers) }))} />
+              <NumberField label={tl('two_wheelers', 'Two-wheelers')} value={b.two_wheelers} min={0} max={6} onChange={(v) => setB((x) => ({ ...x, two_wheelers: v, parking: parkingOf(x.cars, v) }))} />
+              <Select label={tl('kitchen', 'Kitchen')} value={b.kitchen} onChange={(v) => set('kitchen', v)}
                 options={[{ value: 'closed', label: 'Closed kitchen' }, { value: 'open', label: 'Open kitchen' }]} />
-              <Select label="Bedroom doors" value={b.bedroom_privacy} onChange={(v) => set('bedroom_privacy', v)}
+              <Select label={tl('bedroom_privacy', 'Bedroom doors')} value={b.bedroom_privacy} onChange={(v) => set('bedroom_privacy', v)}
                 info="A private passage gives more privacy; opening off the living room leaves more space for the rooms. Elders' rooms always get a passage where one fits."
                 options={[{ value: 'private', label: 'Off a private passage' }, { value: 'open', label: 'Can open off the living room' }]} />
-              <Select label="Puja / prayer space" value={b.puja} onChange={(v) => set('puja', v)}
+              <Select label={tl('puja', 'Puja / prayer space')} value={b.puja} onChange={(v) => set('puja', v)}
                 options={[{ value: 'none', label: 'None' }, { value: 'nook', label: 'A corner or niche' }, { value: 'room', label: 'A separate room' }]} />
-              <Toggle label="Guest bedroom" checked={b.guest_room} onChange={(v) => set('guest_room', v)} />
-              <Toggle label="Room for live-in help" checked={b.help_room} onChange={(v) => set('help_room', v)} />
-              <Toggle label="Wash / utility area" checked={b.laundry} onChange={(v) => set('laundry', v)} />
-              <Toggle label="Store room" checked={b.store_room} onChange={(v) => set('store_room', v)} />
-              <Toggle label="Dressing area in master bedroom" checked={b.master_dressing} onChange={(v) => set('master_dressing', v)} />
-              <Toggle label="Terrace garden on top" checked={b.terrace_garden} onChange={(v) => set('terrace_garden', v)} />
-              <Toggle label="Top floor as a rental unit" info="Separate kitchen and entry." checked={b.rental_floor} onChange={(v) => set('rental_floor', v)} />
-              <Toggle label="We may add a floor later" info="Columns and footings are sized for it now, which costs a little more." checked={b.future_extra_floor} onChange={(v) => set('future_extra_floor', v)} />
+              <Toggle label={tl('guest_room', 'Guest bedroom')} checked={b.guest_room} onChange={(v) => set('guest_room', v)} />
+              <Toggle label={tl('help_room', 'Room for live-in help')} checked={b.help_room} onChange={(v) => set('help_room', v)} />
+              <Toggle label={tl('laundry', 'Wash / utility area')} checked={b.laundry} onChange={(v) => set('laundry', v)} />
+              <Toggle label={tl('store_room', 'Store room')} checked={b.store_room} onChange={(v) => set('store_room', v)} />
+              <Toggle label={tl('master_dressing', 'Dressing area in master bedroom')} checked={b.master_dressing} onChange={(v) => set('master_dressing', v)} />
+              <Toggle label={tl('terrace_garden', 'Terrace garden on top')} checked={b.terrace_garden} onChange={(v) => set('terrace_garden', v)} />
+              <Toggle label={tl('rental_floor', 'Top floor as a rental unit')} info="Separate kitchen and entry." checked={b.rental_floor} onChange={(v) => set('rental_floor', v)} />
+              <Toggle label={tl('future_extra_floor', 'We may add a floor later')} info="Columns and footings are sized for it now, which costs a little more." checked={b.future_extra_floor} onChange={(v) => set('future_extra_floor', v)} />
             </div>
             <Header title="Room sizes (optional)" info="The smallest you would accept for each room. Leave blank and we size rooms to fit the plot. We never go below the building code; if your plot is tight, we may suggest compact rooms with fold-away furniture." />
             <div className="grid gap-5 sm:grid-cols-2">
@@ -304,30 +349,20 @@ export default function Questionnaire() {
                 );
               })}
             </div>
-            <Toggle label="Prefer low-maintenance finishes" info="Swaps real wood, lime plaster and raw terracotta for durable lookalikes." checked={b.low_maintenance} onChange={(v) => set('low_maintenance', v)} />
+            <Toggle label={tl('low_maintenance', 'Prefer low-maintenance finishes')} info="Swaps real wood, lime plaster and raw terracotta for durable lookalikes." checked={b.low_maintenance} onChange={(v) => set('low_maintenance', v)} />
             {b.styles.length > 0 && <p className="text-sm text-muted">Chosen: {b.styles.map((id) => styles.find((s) => s.id === id)?.name ?? id).join(', ')}</p>}
           </div>
         )}
 
         {step === 5 && (
           <div className="space-y-6">
-            <Header title="Budget, and anything else" />
+            <Header title="Budget" />
             <div className="grid gap-5 sm:grid-cols-2">
-              <NumberField label="Construction budget" unit="₹" step={100000} min={100000} value={b.budget_inr} onChange={(v) => set('budget_inr', v)}
+              <NumberField label={tl('budget_inr', 'Construction budget')} unit="₹" step={100000} min={100000} value={b.budget_inr} onChange={(v) => set('budget_inr', v)}
                 info={`Construction only, not the land. Excludes GST and approvals.${Number.isFinite(b.budget_inr) ? ` That is ${lakh(b.budget_inr)}.` : ''}`} placeholder="e.g. 4000000" />
-              <Select label="Finish level" value={b.tier} onChange={(v) => set('tier', v)} info={TIER_INFO}
+              <Select label={tl('tier', 'Finish level')} value={b.tier} onChange={(v) => set('tier', v)} info={TIER_INFO}
                 options={(['economy', 'standard', 'premium'] as const).map((t) => ({ value: t, label: t[0].toUpperCase() + t.slice(1) }))} />
             </div>
-            <TextArea label="In your own words (optional)" rows={5} value={b.free_text} onChange={(v) => set('free_text', v)}
-              placeholder="e.g. My mother has knee pain and can't climb stairs. We cook a lot of non-veg, so a closed kitchen. Strict Vaastu for the puja and kitchen."
-              info="English, Hindi or Hinglish. Don't include names or phone numbers." />
-            <button type="button" onClick={readWords} disabled={busy || !b.free_text.trim()}
-              className="inline-flex items-center gap-2 rounded-2xl border border-green bg-card px-4 py-2 text-sm font-semibold text-green hover:bg-paper2 disabled:opacity-50">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Read my words
-            </button>
-            {extracted && (
-              <ExtractPanel extracted={extracted} onApply={() => { setB((x) => ({ ...x, ...extracted.fields })); setExtracted(null); }} onDismiss={() => setExtracted(null)} />
-            )}
           </div>
         )}
 
@@ -409,35 +444,6 @@ function humanize(v: unknown): string {
   if (Array.isArray(v)) return v.map((x) => String(x).replace(/_/g, ' ')).join(', ');
   if (v && typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k.replace(/_/g, ' ')}: ${x}`).join(', ');
   return String(v).replace(/_/g, ' ');
-}
-
-function ExtractPanel({ extracted, onApply, onDismiss }: {
-  extracted: { fields: Partial<Brief>; evidence: Record<string, string>; questions: string[] }; onApply: () => void; onDismiss: () => void;
-}) {
-  const entries = Object.entries(extracted.fields);
-  return (
-    <div className="rounded-xl border border-line bg-paper2 p-4">
-      <p className="text-sm font-semibold text-ink">{entries.length ? 'From your words we picked up:' : "We couldn't pick out anything specific; the form above still counts."}</p>
-      <ul className="mt-2 space-y-1.5 text-sm text-ink">
-        {entries.map(([k, v]) => (
-          <li key={k}>
-            <strong>{FIELD_LABEL[k] ?? k}:</strong> {humanize(v)}
-            {extracted.evidence[k] && <span className="text-muted"> — “{extracted.evidence[k]}”</span>}
-          </li>
-        ))}
-      </ul>
-      {extracted.questions.length > 0 && (
-        <div className="mt-3 text-sm text-ink/80">
-          <p className="font-semibold">Worth clarifying:</p>
-          <ul className="list-disc pl-5">{extracted.questions.map((q) => <li key={q}>{q}</li>)}</ul>
-        </div>
-      )}
-      <div className="mt-3 flex gap-2">
-        {entries.length > 0 && <button type="button" onClick={onApply} className="rounded-full bg-terra px-3 py-1.5 text-sm font-semibold text-white">Apply to my answers</button>}
-        <button type="button" onClick={onDismiss} className="rounded-lg px-3 py-1.5 text-sm text-ink/80 hover:bg-card">Dismiss</button>
-      </div>
-    </div>
-  );
 }
 
 function Review({ understood, waitlist, brief, houseId, onEdit, onNext }: {
