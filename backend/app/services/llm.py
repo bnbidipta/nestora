@@ -216,7 +216,7 @@ def _propose(brief_json: str) -> Optional[Dict[str, Any]]:
 
 
 def propose_arrangement(brief: Brief) -> Optional[Dict[str, Any]]:
-    b = brief.model_dump(exclude={"free_text", "budget_inr"})
+    b = brief.model_dump(exclude={"free_text", "budget_inr", "extracted", "consent_training"})
     return _propose(json.dumps(b, sort_keys=True))
 
 

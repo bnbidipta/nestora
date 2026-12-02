@@ -56,10 +56,14 @@ class Brief(BaseModel):
     # the user's own minimum floor area (m2) per room type or room id, e.g. {"bedroom": 12, "kitchen": 8}; never below code
     room_sizes: Dict[str, float] = Field(default_factory=dict, max_length=20)
     terrace_garden: bool = False
+    # training data, only with the user's analytics consent: what the description filled in (to compare with the brief
+    # they finally saved) and, on the options board, their keep/discard rounds
+    consent_training: bool = False
+    extracted: Dict[str, object] = Field(default_factory=dict, max_length=60)
     sewer_available: bool = True  # municipal sewer at the road; otherwise a septic tank and soak pit (IS 2470)
     soil_sbc_kn_m2: Optional[float] = Field(default=None, ge=50, le=1000)  # from a soil test report; None = assume weakest
     # code values changed by a verified professional: {rule: {value, reason, by}}; set only through the overrides API
-    overrides: Dict[str, Dict[str, object]] = Field(default_factory=dict, max_length=20)  # prefers keeping an open terrace on the top floor
+    overrides: Dict[str, Dict[str, object]] = Field(default_factory=dict, max_length=20)
     traditions: Dict[str, Strictness] = Field(default_factory=lambda: {"vaastu": "soft"})
     styles: List[str] = Field(default_factory=list, max_length=60)  # no cap: pick as many as you like
     styles_locked: bool = False  # true when the user picked styles by hand; swipes then don't override them
@@ -70,6 +74,11 @@ class Brief(BaseModel):
 
     @model_validator(mode="after")
     def _derive(self):
+        # extracted: only the shape the extractor produces (brief field -> short scalar, or a small list/dict of them)
+        ok = lambda v: isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) <= 120)
+        self.extracted = {k: v for k, v in self.extracted.items() if k in type(self).model_fields and k != "extracted" and (
+            ok(v) or (isinstance(v, list) and len(v) <= 12 and all(ok(x) for x in v))
+            or (isinstance(v, dict) and len(v) <= 12 and all(isinstance(a, str) and len(a) <= 40 and ok(b) for a, b in v.items())))}
         self.room_sizes = {k: min(60.0, max(0.5, float(v))) for k, v in self.room_sizes.items() if len(k) <= 30}
         if self.exterior:
             from backend.app.services import look  # lazy: look imports models

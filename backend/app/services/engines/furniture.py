@@ -114,40 +114,77 @@ def _door_zone(r: Room, side: str, door_mm: int, span: Optional[List[float]] = N
     return (r.x + r.length_ft - s, at, s, w + 0.3)
 
 
+def _reachable(r: Room, bodies: list, door: Tuple[float, float, float, float], targets: list, cell: float = 0.5) -> bool:
+    """Can a person (0.6 m wide) walk from the door to the front of every item? Grid flood fill over free floor."""
+    nx, ny = max(1, int(r.length_ft / cell)), max(1, int(r.width_ft / cell))
+    half = CLEAR * M / 2  # half a body width: cells closer than this to furniture are not walkable
+    def free(i, j):
+        x, y = r.x + (i + 0.5) * cell, r.y + (j + 0.5) * cell
+        return not any(b[0] - half < x < b[0] + b[2] + half and b[1] - half < y < b[1] + b[3] + half for b in bodies)
+    ok = [[free(i, j) for j in range(ny)] for i in range(nx)]
+    cells = lambda a: [(i, j) for i in range(nx) for j in range(ny) if _overlap(a, (r.x + i * cell, r.y + j * cell, cell, cell)) and ok[i][j]]
+    seen, stack = set(cells(door)), list(cells(door))
+    while stack:
+        i, j = stack.pop()
+        for a, b in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if 0 <= a < nx and 0 <= b < ny and ok[a][b] and (a, b) not in seen:
+                seen.add((a, b)); stack.append((a, b))
+    return all(any(c in seen for c in cells(t)) for t in targets)
+
+
 def place_room(r: Room, rooms: List[Room], twin: HouseTwin, brief: Brief) -> Dict[str, Any]:
+    """Each item against a wall (preferred walls first), never on the door swing or another item's clearance, and the
+    whole set kept walkable: from the door you can reach the front of every item. Depth-first search over spots;
+    if nothing fits everything, the most items that fit walkably win."""
     ws = {w["side"]: w for w in walls(r, twin)}
     door, span = _door(r, rooms, twin)
     dz = _door_zone(r, door, r.door_width_mm, span)
-    bodies: list = []          # furniture footprints: nothing may overlap these
-    zones: list = [dz]         # door swing + clearances: free floor, may overlap each other but not furniture
-    placed, dropped = [], []
     win_side = next((s for s, w in ws.items() if w["exterior"]), None)
-    for name, width, depth, front_clear in _items(r, brief):
+    items = _items(r, brief)
+
+    def spots(name, width, depth, front_clear):
         # beds/wardrobes prefer solid walls away from the door and window; sinks/desks like the window wall
         order = sorted(ws, key=lambda s: (s == door, (s == win_side) != (name in ("desk", "basin")), -ws[s]["length_m"]))
-        done = False
         for side in order:
             length = ws[side]["length_m"]
-            spots = [i * 0.15 for i in range(int(max(length - width, 0) / 0.15) + 1)]
+            pos = [i * 0.15 for i in range(int(max(length - width, 0) / 0.15) + 1)]
             mid = max((length - width) / 2, 0)
-            for along in sorted(spots, key=lambda a: abs(a - mid)) if name == "bed" else spots:
-                if along + width > length + 1e-6:
-                    continue
-                rect = _rect_on_wall(r, side, along, width, depth)
-                clear = _rect_on_wall(r, side, along, width, depth + (CLEAR if front_clear else 0))
-                if not _inside(clear, r) or any(_overlap(rect, b) for b in bodies + zones) or any(_overlap(clear, b) for b in bodies):
-                    continue
-                placed.append({"item": name, "x": round(rect[0], 2), "y": round(rect[1], 2), "w": round(rect[2], 2), "d": round(rect[3], 2), "wall": side})
-                bodies.append(rect)
-                if clear != rect:
-                    zones.append((clear[0], clear[1], clear[2], clear[3]))
-                done = True
+            for along in (sorted(pos, key=lambda a: abs(a - mid)) if name == "bed" else pos):
+                if along + width <= length + 1e-6:
+                    rect = _rect_on_wall(r, side, along, width, depth)
+                    clear = _rect_on_wall(r, side, along, width, depth + (CLEAR if front_clear else 0))
+                    if _inside(clear, r):
+                        yield side, rect, clear
+
+    best: Dict[str, Any] = {"placed": [], "dropped": [n for n, *_ in items]}
+    budget = [600]  # search nodes; rooms are small, this is plenty
+
+    def go(k, placed, bodies, zones, dropped):
+        if budget[0] <= 0:
+            return False
+        budget[0] -= 1
+        if k == len(items):
+            fronts = [z for z in zones[1:]]
+            if not _reachable(r, bodies, dz, fronts or [dz]):
+                return False
+            if len(placed) > len(best["placed"]):
+                best.update(placed=list(placed), dropped=list(dropped))
+            return not dropped
+        name, width, depth, front_clear = items[k]
+        tried = 0
+        for side, rect, clear in spots(name, width, depth, front_clear):
+            if any(_overlap(rect, b) for b in bodies + zones) or any(_overlap(clear, b) for b in bodies):
+                continue
+            tried += 1
+            item = {"item": name, "x": round(rect[0], 2), "y": round(rect[1], 2), "w": round(rect[2], 2), "d": round(rect[3], 2), "wall": side}
+            if go(k + 1, placed + [item], bodies + [rect], zones + ([clear] if clear != rect else []), dropped):
+                return True
+            if tried >= 6:  # a few alternatives per item is enough
                 break
-            if done:
-                break
-        if not done:
-            dropped.append(name)
-    return {"door_wall": door, "door_span": span, "door_zone": [round(v, 2) for v in dz], "items": placed, "did_not_fit": dropped}
+        return go(k + 1, placed, bodies, zones, dropped + [name])  # leave this item out
+
+    go(0, [], [], [dz], [])
+    return {"door_wall": door, "door_span": span, "door_zone": [round(v, 2) for v in dz], "items": best["placed"], "did_not_fit": best["dropped"]}
 
 
 def kitchen_triangle(r: Room, twin: HouseTwin) -> Dict[str, Any]:
@@ -188,4 +225,4 @@ def analyse(twin: HouseTwin, brief: Brief) -> Dict[str, Any]:
             res["floor"] = f.floor_no
             out[r.name] = res
     return {"rooms": out, "kitchen_triangle_ft": tri,
-            "method": "Greedy wall placement with door swing + 0.6 m clearances; standard Indian furniture sizes."}
+            "method": "Wall placement with door swing and 0.6 m clearances, searched so every item stays reachable from the door; standard Indian furniture sizes."}
