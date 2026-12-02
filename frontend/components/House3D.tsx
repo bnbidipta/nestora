@@ -11,6 +11,7 @@
 import { CANVAS_BODY } from '@/lib/fonts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addServices, xrayMaterials, XLayer } from '@/lib/services3d';
+import { addWeather, Weather, weatherNote } from '@/lib/weather3d';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ChevronLeft, ChevronRight, Footprints, Map as MapIcon, Move3d, Palette, Sofa, X } from 'lucide-react';
@@ -56,6 +57,7 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
   const [explode, setExplode] = useState(false);  // floors pulled apart (Look around)
   const [compare, setCompare] = useState(false);  // before/after furniture split
   const [xray, setXray] = useState<Set<XLayer>>(new Set());  // see-through walls with pipes, wiring or the frame inside
+  const [weather, setWeather] = useState<Weather>('clear');
   const toggleX = (l: XLayer) => setXray((s) => { const x = new Set(s); x.has(l) ? x.delete(l) : x.add(l); return x; });
   const split = useRef(0.5);
   const [styles, setStyles] = useState<StyleEntry[]>([]);
@@ -160,13 +162,13 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
     disposables.push({ dispose: lookMats.dispose });
     // pulled apart: drop the ceilings between floors so each floor's rooms show
     const ceiling = (b: { kind: string; z1: number }) => GAP > 0 && b.kind === 'slab' && bases.slice(1).some((x) => Math.abs(b.z1 - x) < 0.05);
-    const see = xray.size ? xrayMaterials(lookMats.byKind) : null;
+    const see = xray.size || weather === 'heat' || weather === 'air' ? xrayMaterials(lookMats.byKind) : null;  // see the rooms inside
     if (see) disposables.push(see);
     disposables.push(...addHouse(scene, house, P, see ? see.byKind : lookMats.byKind, { topShown, shadows: !night && !see, skip: ceiling }));
     if (xray.size) {
       const idx = (fno: number) => Math.max(0, twin.floors.findIndex((f) => f.floor_no === fno));
       const last = levels[levels.length - 1];
-      disposables.push(...addServices(scene, P, t.mep_routes, twin.structure, (f) => levels[idx(f)]?.base ?? 0,
+      disposables.push(...addServices(scene, P, t.mep_routes, { ...twin.structure, design: t.structural_design }, (f) => levels[idx(f)]?.base ?? 0,
         (f) => levels[idx(f)]?.height ?? 10, (last?.base ?? 0) + (last?.height ?? 10), xray,
         (x, y) => Math.max(0, ...levels.filter((l) => x >= l.bbox[0] - 0.5 && x <= l.bbox[2] + 0.5 && y >= l.bbox[1] - 0.5 && y <= l.bbox[3] + 0.5).map((l) => l.base + l.height))));
     }
@@ -204,6 +206,16 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
           }
         }
       }
+    }
+
+    let weatherStep = (_dt: number) => {};
+    if (weather !== 'clear') {
+      const rb = levels.flatMap((lv) => (twin.floors.find((x) => x.floor_no === lv.floor)?.rooms ?? []).map((r) => ({
+        floor: lv.floor, name: r.name, x: r.x, y: r.y, l: r.length_ft, w: r.width_ft, base: lv.base, h: lv.height })));
+      const last = levels[levels.length - 1];
+      const wx = addWeather(scene, P, weather, t, rb, W, D, (last?.base ?? 0) + (last?.height ?? 10));
+      disposables.push(...wx.disposables);
+      weatherStep = wx.step;
     }
 
     if (GAP) {  // a label beside each pulled-apart floor
@@ -272,6 +284,7 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
       raf = requestAnimationFrame(tick);
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (!visibleTab) return;
+      weatherStep(dt);
       if (mode === 'walk') {
         if (keys.has('arrowleft')) yaw += 1.8 * dt;
         if (keys.has('arrowright')) yaw -= 1.8 * dt;
@@ -319,7 +332,7 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
       renderer.domElement.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp);
       disposables.forEach((d) => d.dispose()); renderer.dispose(); el.removeChild(renderer.domElement);
     };
-  }, [house, mode, walkFloor, upTo, furniture, sun, night, W, D, sbSide, sbFront, twin, t, floorsN, style, here, levelOf, finish, explode, compare, xray]);
+  }, [house, mode, walkFloor, upTo, furniture, sun, night, W, D, sbSide, sbFront, twin, t, floorsN, style, here, levelOf, finish, explode, compare, xray, weather]);
   useEffect(() => { if (!popup) return; const id = setTimeout(() => setPopup(null), 2500); return () => clearTimeout(id); }, [popup]);
 
   const go = (m: Mode) => { setWelcome(false); if (m === 'tour') setStop(0); setMode(m); };
@@ -350,6 +363,11 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
         <span className="text-xs text-muted">See inside the walls:</span>
         {([['water', 'Water'], ['drain', 'Drains'], ['power', 'Wiring'], ['structure', 'Structure']] as const).map(([id, label]) => (
           <button key={id} type="button" onClick={() => toggleX(id)} aria-pressed={xray.has(id)} className={btn(xray.has(id))}>{label}</button>
+        ))}
+        <span className="mx-1 h-5 w-px bg-line" />
+        <span className="text-xs text-muted">Weather:</span>
+        {([['clear', 'Clear'], ['rain', 'Rain'], ['snow', 'Snow'], ['heat', 'Heat'], ['air', 'Airflow']] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setWeather(id)} aria-pressed={weather === id} className={btn(weather === id)}>{label}</button>
         ))}
         {styles.length > 0 && picked.length > 0 && (
           <label className="flex items-center gap-1.5 tabular-nums text-xs text-ink/80">Interior style
@@ -385,6 +403,7 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
           </>
         )}
       </div>
+      {weather !== 'clear' && <p role="status" className="pb-2 text-xs text-ink/80">{weatherNote(weather, t)}</p>}
       <div className="relative">
         <div ref={mount} className={`h-[520px] w-full overflow-hidden rounded-xl ${mode === 'walk' ? 'cursor-grab' : mode === 'orbit' ? 'cursor-move' : ''}`}
           aria-label={mode === 'walk' ? 'Walk-through: W A S D or arrow keys to move, drag to look' : mode === 'tour' ? 'Guided tour' : '3D model: drag to rotate, scroll to zoom'} />

@@ -88,6 +88,17 @@ export function addServices(scene: THREE.Scene, P: P3, routes: any, structure: a
     for (const sw of m.sewer_runs ?? [m.sewer ?? []]) run(sw, ground, -2.5, mm(150), COL.site);
     for (const c of m.inspection_chambers ?? []) box(c[0], c[1], ground - 2.8, 2, 2, 2.9, COL.site);
     for (const g of m.gully_traps ?? []) box(g[0], g[1], ground - 1.5, 1, 1, 1.6, COL.waste);
+    if (m.septic) {  // no sewer: septic tank and soak pit underground in the front open space
+      box(m.septic.at[0], m.septic.at[1], ground - 1 - m.septic.liquid_depth_m / 0.3048, m.septic.breadth_m / 0.3048, m.septic.length_m / 0.3048,
+        (m.septic.liquid_depth_m + m.septic.freeboard_m) / 0.3048, COL.site);
+      const r = m.septic.soak_pit_dia_m / 0.3048 / 2, h = m.septic.soak_pit_depth_m / 0.3048;
+      const g = new THREE.CylinderGeometry(r, r, h, 16); out.push(g);
+      const pit = new THREE.Mesh(g, mat(COL.site)); pit.position.copy(P(m.septic.soak_pit_at[0], m.septic.soak_pit_at[1], ground - 1 - h / 2)); scene.add(pit);
+    }
+    for (const c of m.clashes ?? []) {  // a drain crossing a beam: red ring where the sleeve goes
+      const g = new THREE.TorusGeometry(0.6, 0.12, 8, 24); out.push(g);
+      const t = new THREE.Mesh(g, mat('#DC2626')); t.position.copy(P(c.at[0], c.at[1], floorBase(c.floor) - 0.75)); t.rotation.x = Math.PI / 2; scene.add(t);
+    }
     for (const d of m.downpipes ?? []) {  // {at, top_ft} per roof level; older designs store bare points
       const [x, y] = Array.isArray(d) ? d : d.at;
       pipe(P(x, y, Array.isArray(d) ? roofZ : ground + d.top_ft), P(x, y, d.bottom_ft ? ground + d.bottom_ft : ground - 1), mm(100), COL.rain);
@@ -103,20 +114,28 @@ export function addServices(scene: THREE.Scene, P: P3, routes: any, structure: a
     if (m.pump_line) run(m.pump_line, ground, -0.5, mm(25), COL.water, null, roofZ - ground);
   }
   if (layers.has('power')) {
-    if (m.distribution_board) box(m.distribution_board[0], m.distribution_board[1], ground + 4, 1.2, 0.5, 1.6, COL.power);
+    for (const b of m.boards ?? (m.distribution_board ? [{ floor: 0, at: m.distribution_board }] : []))
+      box(b.at[0], b.at[1], floorBase(b.floor) + 4, 1.2, 0.5, 1.6, COL.power);
     if (m.meter) box(m.meter[0], m.meter[1], ground + 3, 1, 0.5, 1.2, COL.power);
   }
   if (layers.has('structure') && structure?.columns?.length) {
     const cols = structure.columns;
     const depth = structure.foundation?.depth_ft ?? 5, sbc = structure.foundation?.bearing_capacity_kn_m2 ?? 150;
     const raft = structure.foundation?.type === 'raft';
-    const beamD = Math.max(...(structure.beams ?? [{ depth_mm: 450 }]).map((b: any) => b.depth_mm ?? 450)) / 304.8;
+    const des = structure.design?.status === 'done' ? structure.design : null;  // the full design, once it has run
+    const key = (x: number, y: number) => `${x.toFixed(2)},${y.toFixed(2)}`;
+    const dCol = new Map<string, any>(), dFoot = new Map<string, any>();
+    for (const c of des?.columns ?? []) if (c.storey === 1) dCol.set(key(c.at_ft[0], c.at_ft[1]), c);
+    for (const f of des?.footings ?? []) dFoot.set(key(f.at_ft[0], f.at_ft[1]), f);
+    const beamD = Math.max(...(des ? des.beams.map((b: any) => b.D_mm) : (structure.beams ?? [{ depth_mm: 450 }]).map((b: any) => b.depth_mm ?? 450))) / 304.8;
     for (const c of cols) {
-      const w = (c.size_mm ?? 300) / 304.8, d = (c.size_y_mm ?? c.size_mm ?? 300) / 304.8;
+      const dc = dCol.get(key(c.x, c.y));
+      const w = (dc?.b_mm ?? c.size_mm ?? 300) / 304.8, d = (dc?.D_mm ?? c.size_y_mm ?? c.size_mm ?? 300) / 304.8;
       box(c.x, c.y, ground - depth, w, d, topAt(c.x, c.y) - ground + depth, COL.frame);  // up to the roof it holds
       if (!raft) {  // isolated footing sized from the column load and the soil
-        const side = Math.sqrt(((c.load_tons ?? 10) * 9.81 * 1.1) / sbc) / 0.3048;
-        box(c.x, c.y, ground - depth, side, side, 1.2, COL.footing);
+        const df = dFoot.get(key(c.x, c.y));
+        const side = df ? df.side_m / 0.3048 : Math.sqrt(((c.load_tons ?? 10) * 9.81 * 1.1) / sbc) / 0.3048;
+        box(c.x, c.y, ground - depth, side, side, df ? df.depth_mm / 304.8 : 1.2, COL.footing);
       }
     }
     if (raft) {

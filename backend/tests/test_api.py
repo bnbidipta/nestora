@@ -50,8 +50,17 @@ def test_full_flow():
     r = client.post(f"/api/v1/house/{hid}/edit", json={"action": "mirror"}, headers=auth)
     assert r.status_code == 200 and r.json()["status"] == "ready"
 
+    # the full structural design runs in the background after each change; the newest run wins
+    import time
+    for _ in range(120):
+        md = client.get(f"/api/v1/house/{hid}").json()["data"]
+        if md["metadata"]["structure_check"]["status"] != "running":
+            break
+        time.sleep(1)
+    assert md["metadata"]["structure_check"]["status"] == "done" and md["structural_design"]["status"] == "done"
+
     dxf = client.get(f"/api/v1/house/{hid}/export/dxf")
-    assert dxf.status_code == 200 and "ENTITIES" in dxf.text and "bedroom_elder" in dxf.text
+    assert dxf.status_code == 200 and "ENTITIES" in dxf.text and "bedroom_elder" in dxf.text and "S_BEAMS" in dxf.text
 
 
 def test_writes_need_the_edit_token():

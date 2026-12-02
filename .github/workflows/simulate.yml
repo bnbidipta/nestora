@@ -1,0 +1,81 @@
+# Every 15 minutes: chosen designs whose metadata.sim.status is "queued" are simulated with EnergyPlus (heat, cooling,
+# airflow between rooms) and wind-driven rain, and the results are written back to the house. Does nothing when the
+# queue is empty. Needs repository secrets SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
+# On pull requests that touch the simulation, the smoke job runs one sample house through EnergyPlus instead.
+name: Simulation
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: ["scripts/simulate.py", ".github/workflows/simulate.yml"]
+
+concurrency:
+  group: simulate-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  EPLUS_URL: https://github.com/NatLabRockies/EnergyPlus/releases/download/v26.2.0/EnergyPlus-26.2.0-4bd7a1f26f-Linux-Ubuntu24.04-x86_64.tar.gz
+  EPW_URL: https://climate.onebuilding.org/WMO_Region_2_Asia/IND_India/MH_Maharashtra/IND_MH_Mumbai-Shivaji.Intl.AP.430030_TMYx.2007-2021.zip
+
+jobs:
+  simulate:
+    if: github.repository == 'bnbidipta/nestora'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Anything queued?
+        id: q
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          n=$(curl -sS -G "$SUPABASE_URL/rest/v1/houses" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY"               -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" --data-urlencode "select=id"               --data-urlencode "twin->metadata->sim->>status=eq.queued" --data-urlencode "limit=1" | grep -c '"id"' || true)
+          echo "run=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Cache EnergyPlus and weather
+        if: steps.q.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/sim-tools
+          key: eplus-26.2.0-mumbai-tmyx
+      - name: Install EnergyPlus and weather file
+        if: steps.q.outputs.run == 'true'
+        run: |
+          mkdir -p ~/sim-tools && cd ~/sim-tools
+          if [ ! -d eplus ]; then
+            curl -sSfL "$EPLUS_URL" -o ep.tar.gz && mkdir eplus && tar -xzf ep.tar.gz -C eplus --strip-components=1 && rm ep.tar.gz
+          fi
+          if [ ! -f mumbai.epw ]; then
+            curl -sSfL "$EPW_URL" -o w.zip && unzip -o -q w.zip '*.epw' && mv ./*.epw mumbai.epw && rm w.zip
+          fi
+          echo "$HOME/sim-tools/eplus" >> "$GITHUB_PATH"
+          echo "NESTORA_EPW=$HOME/sim-tools/mumbai.epw" >> "$GITHUB_ENV"
+      - name: Simulate one sample house (pull requests)
+        if: github.event_name == 'pull_request'
+        run: |
+          pip install -q -r backend/requirements.txt
+          PYTHONPATH=. python -c "
+          import json, random
+          from backend.app.models.brief import Brief
+          from backend.app.models.twin import HouseTwin
+          from backend.app.services import derive, generator, pack, solver
+          b = Brief(plot_width_ft=40, plot_depth_ft=60, road_width_m=9, floors_wanted=2)
+          r = pack.rules(40 * pack.FT, 60 * pack.FT, 9, 'mumbai')
+          c = solver.solve(b, generator.strategies(b, r)[0], random.Random(0))
+          t = HouseTwin(house_id='ci'); derive.apply(t, b, c)
+          json.dump(t.model_dump(mode='json'), open('house.json', 'w'))"
+          python scripts/simulate.py --twin house.json
+      - name: Simulate queued designs
+        if: github.event_name != 'pull_request' && steps.q.outputs.run == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          pip install -q httpx
+          python scripts/simulate.py --queue --limit 5

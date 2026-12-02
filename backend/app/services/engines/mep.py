@@ -18,6 +18,9 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.models.twin import HouseTwin, Room
+from backend.app.services import pack
+
+FT = 0.3048
 
 P = Tuple[float, float]
 WET = ("toilet", "kitchen", "laundry", "utility")
@@ -25,17 +28,25 @@ FAN_ROOMS = ("living", "lounge", "dining", "bedroom", "bedroom_master", "bedroom
 AC_ROOMS = ("bedroom", "bedroom_master", "bedroom_elder", "living")
 IN = 0.6  # services run this far inside the walls (ft)
 
-# height above the floor (ft) of each fixture; common Indian practice (not code values). None = at the ceiling
-Z = {"switchboard": 4.0, "socket": 1.0, "ac": 7.0, "geyser": 6.0, "wc": 1.3, "basin": 2.7, "sink": 3.0, "floor_trap": 0.0,
-     "light": None, "fan": None}
+# height above the floor (ft) of each fixture and run, from the pack's services.heights_ft (common Indian practice,
+# not code values); sanitary fixtures are standard sizes. None = at the ceiling
+_H = pack.services()["heights_ft"]
+Z = {"switchboard": _H["switchboard"], "socket": _H["socket"], "ac": _H["ac"], "geyser": _H["geyser"], "wc": 1.3, "basin": 2.7,
+     "sink": 3.0, "floor_trap": 0.0, "light": None, "fan": None}
 TAP_Z = {"shower": 3.5, "sink": 3.4, "RO": 4.0, "washing machine": 3.0}
-Z_WATER, Z_DRAIN, Z_SOCKET_RUN = 1.0, -0.75, 1.0  # water lines in the wall; drains in the sunk floor; socket wiring low
-CEILING_GAP = 0.9  # wiring runs this far below the floor above (slab / false-ceiling zone)
+Z_WATER, Z_DRAIN, Z_SOCKET_RUN = _H["water_run"], _H["drain_run"], _H["socket"]  # water in the wall; drains in the sunk floor
+CEILING_GAP = _H["ceiling_gap"]  # wiring runs this far below the floor above (slab / false-ceiling zone)
 # load per point (W) for circuit grouping; kitchen 16 A sockets are separate power circuits
 LOAD_W = {"light": 60, "fan": 60, "socket": 100}
 LPCD = 150  # NBC 2016 Part 9: 150-200 l/head/day for houses (135 allowed for MIG/LIG/EWS)
 TANKS = (500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000)
 
+EXTRA_RULES = [
+    ("plumbing", "No sewer at the road: septic tank sized by users and cleaning interval, with a soak pit", "IS 2470 (Part 1):1985 Appendix A Tables 5-6, cl. 3.4.10", True),
+    ("structure", "Drains crossing a beam: sleeve at most a third of the beam depth, near mid-depth, or reroute", "IS 456 practice; structural engineer to approve", False),
+    ("electrical", "A distribution board on every floor, fed from the main board", "Common practice (NBC Part 8)", False),
+    ("electrical", "Lightning protection when the weighted risk index exceeds 1e-5", "IS 2309:1989 (NBC Part 8 Sec 2)", False),
+]
 RULES = [
     ("electrical", "Lighting circuits: at most 10 points of lights, fans and 6 A sockets, at most 800 W, 1.5 mm² copper", "NBC Part 8 Sec 2 (2005 text; check 2016)", False),
     ("electrical", "Kitchen 16 A sockets on separate power circuits, at most 2 per circuit, 2.5 mm² copper, 16 A MCB", "Common practice", False),
@@ -51,11 +62,57 @@ RULES = [
 ]
 
 
+# IS 2470 (Part 1):1985 Appendix A, Table 5 (up to 20 users) and Table 6 (50 users), tanks cleaned every 2 years:
+# users -> length, breadth, liquid depth (m). Sized for WC discharge only (Table 5 note 1), as in the two-pipe system.
+SEPTIC = ((5, 1.5, 0.75, 1.05), (10, 2.0, 0.9, 1.40), (15, 2.0, 0.9, 2.00), (20, 2.3, 1.1, 1.80), (50, 5.0, 2.0, 1.24))
+FLASH_DENSITY = 3.0  # lightning flashes per km2 per year for coastal Maharashtra (approximate; unverified)
+
+
+def _septic(users: int) -> Dict[str, Any]:
+    n, l, b, d = next((row for row in SEPTIC if users <= row[0]), SEPTIC[-1])
+    return {"users": users, "length_m": l, "breadth_m": b, "liquid_depth_m": d, "freeboard_m": 0.3,
+            "soak_pit_dia_m": 1.2 if users <= 10 else 1.5, "soak_pit_depth_m": 1.5 if users <= 10 else 2.0,
+            "vent": "50 mm vent pipe with mosquito mesh, 2 m above the roof (tank within 20 m of the house), or joined to the soil vent",
+            "why": f"{users} users: {l} × {b} m, {d} m liquid depth plus 0.3 m free board, cleaned every 2 years; WC waste only "
+                   "(IS 2470 Part 1:1985 Appendix A, cl. 3.4.10 for the vent). Kitchen and bath water go to the soak pit; "
+                   "soak pit sized by common practice, confirm with a percolation test."}
+
+
+def _lightning(w_ft: float, d_ft: float, h_ft: float) -> Dict[str, Any]:
+    """IS 2309:1989 risk index (the method NBC Part 8 refers to): yearly strike probability P = Ng x Ac x 1e-6, weighted
+    by use, construction, contents, surroundings and terrain; protection when the result exceeds 1e-5.
+    Weights for an RCC-framed house among similar buildings on flat ground; recalled from the standard, unverified."""
+    L, Wm, H = d_ft * FT, w_ft * FT, h_ft * FT
+    ac = L * Wm + 2 * L * H + 2 * Wm * H + math.pi * H * H  # collection area, m2
+    p = FLASH_DENSITY * ac * 1e-6
+    weights = {"use (dwelling)": 0.3, "construction (RCC, non-metal roof)": 0.4, "contents (domestic)": 0.3,
+               "surroundings (among similar buildings)": 0.4, "terrain (flat)": 0.3}
+    risk = p * math.prod(weights.values())
+    need = risk > 1e-5
+    return {"collection_area_m2": round(ac), "strike_probability": p, "risk": risk, "required": need, "weights": weights,
+            "why": (f"Strike probability {p:.1e} a year; weighted risk {risk:.1e} against the 1e-5 limit, so a lightning protection "
+                    + ("system is advised." if need else "system is not required; surge protection at the main board is still advised.")
+                    + " IS 2309 risk index; flash density and weights approximate.")}
+
+
+def _beam_crossings(path: List[List[float]], xs: List[float], ys: List[float]) -> List[List[float]]:
+    """Points where a run crosses a beam line of the column grid (beams join the columns along each grid line)."""
+    out = []
+    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+        for x in xs:
+            if min(x0, x1) < x - 0.3 and max(x0, x1) > x + 0.3 and abs(y1 - y0) < 1e-6:
+                out.append([round(x, 2), round(y0, 2)])
+        for y in ys:
+            if min(y0, y1) < y - 0.3 and max(y0, y1) > y + 0.3 and abs(x1 - x0) < 1e-6:
+                out.append([round(x0, 2), round(y, 2)])
+    return out
+
+
 def _tank(litres: float) -> int:
     return next((t for t in TANKS if t >= litres), int(math.ceil(litres / 1000) * 1000))
 
 
-def _circuits(floors: Dict[int, Any]) -> List[Dict[str, Any]]:
+def _circuits(floors: Dict[int, Any], svc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Points grouped into circuits by the NBC limits; dedicated circuits for heavy loads."""
     out: List[Dict[str, Any]] = []
 
@@ -67,7 +124,7 @@ def _circuits(floors: Dict[int, Any]) -> List[Dict[str, Any]]:
             k = x["kind"]
             if k in ("light", "fan") or (k == "socket" and not x.get("power")):
                 w = LOAD_W[k]
-                if len(cur) >= 10 or load + w > 800:
+                if len(cur) >= svc["lighting_circuit_points"] or load + w > svc["lighting_circuit_w"]:
                     add("lighting", cur, load, 1.5, 10)
                     cur, load = [], 0
                 cur.append({"floor": fno, "room": x["room"], "kind": k})
@@ -76,10 +133,11 @@ def _circuits(floors: Dict[int, Any]) -> List[Dict[str, Any]]:
         if cur:
             add("lighting", cur, load, 1.5, 10)
         power = [x for x in fl["fixtures"] if x["kind"] == "socket" and x.get("power")]
-        for i in range(0, len(power), 2):
-            for x in power[i:i + 2]:
+        per = int(svc["power_sockets_per_circuit"])
+        for i in range(0, len(power), per):
+            for x in power[i:i + per]:
                 x["circuit"] = f"C{len(out) + 1}"
-            add("power", [{"floor": fno, "room": x["room"], "kind": "16 A socket"} for x in power[i:i + 2]], 1500 * len(power[i:i + 2]), 2.5, 16)
+            add("power", [{"floor": fno, "room": x["room"], "kind": "16 A socket"} for x in power[i:i + per]], 1500 * len(power[i:i + per]), 2.5, 16)
         for x in fl["fixtures"]:
             if x["kind"] in ("ac", "geyser"):
                 x["circuit"] = f"C{len(out) + 1}"
@@ -159,7 +217,7 @@ def _fixtures(twin: HouseTwin, r: Room) -> List[Dict[str, Any]]:
             side = ["left", "right", "rear", "front"][i % 4]
             add("socket", _wall_point(r, side, 0.5))
             if t == "kitchen":  # above the counter, 16 A
-                out[-1].update(z_ft=3.6, power=True)
+                out[-1].update(z_ft=_H["kitchen_socket"], power=True)
         if t in AC_ROOMS:
             add("ac", _wall_point(r, "rear", 0.5))
     elif t in ("passage", "balcony", "porch"):
@@ -168,6 +226,8 @@ def _fixtures(twin: HouseTwin, r: Room) -> List[Dict[str, Any]]:
 
 
 def analyse(twin: HouseTwin) -> Dict[str, Any]:
+    svc = pack.services((twin.metadata or {}).get("city", "mumbai"))
+    brief = (twin.metadata or {}).get("brief") or {}
     md = twin.metadata or {}
     W = float(md.get("envelope_width_ft") or 20)
     sb_front = float(md.get("setback_front_m") or 0) * 3.28084
@@ -233,10 +293,11 @@ def analyse(twin: HouseTwin) -> Dict[str, Any]:
                 # it drains onto the terrace below if there is one under it, else to the ground
                 below = [zz for a0, b0, a1, b1, zz in tops[:i] if a0 <= q[0] <= a1 and b0 <= q[1] <= b1]
                 downpipes.append({"at": _r(q), "top_ft": round(z, 1), "bottom_ft": round(max(below), 1) if below else 0.0})
-    rwh = plot_m2 >= 500
+    rwh = plot_m2 >= svc["rainwater_harvesting_plot_m2"]
     # storage
     people = max(1, int(twin.family.adults or 0) + int(twin.family.elders or 0) + int(getattr(twin.family, "toddlers", 0) or 0))
-    demand_l = people * LPCD
+    lpcd, days = svc["water_lpcd"], svc["storage_days"]
+    demand_l = people * lpcd
     floors: Dict[int, Any] = {}
     for f in twin.floors:
         fixtures, drains, water, conduits = [], [], [], []
@@ -268,7 +329,31 @@ def analyse(twin: HouseTwin) -> Dict[str, Any]:
                         conduits.append({"room": r.name, "kind": "point", "path": _along_wall(r, p, (sbd["x"], sbd["y"])),
                                          "z_ft": Z_SOCKET_RUN if low else ceil, "z_from": x["z_ft"] if x["z_ft"] is not None else ceil, "z_to": Z["switchboard"]})
         floors[f.floor_no] = {"fixtures": fixtures, "drains": drains, "water": water, "conduits": conduits}
-    circuits = _circuits(floors)
+    circuits = _circuits(floors, svc)
+    # drains under the floors cross the beams of the floor below wherever they cross a column grid line: each crossing
+    # needs a sleeve cast into the beam (engineer to approve) or a reroute
+    xs = sorted({c.x for c in twin.structure.columns}); ys = sorted({c.y for c in twin.structure.columns})
+    clashes = []
+    for fno, fl in floors.items():
+        for d in fl["drains"]:
+            for q in _beam_crossings(d["path"], xs, ys):
+                clashes.append({"floor": fno, "at": q, "pipe": f'{d["dia_mm"]} mm {d["kind"]} from the {d["fixture"]} ({d["room"]})',
+                                "fix": "sleeve through the beam, at most a third of its depth, near mid-depth; structural engineer to approve"})
+    # a board on every floor, fed from the main board (with the load each one carries)
+    boards = []
+    for fno in sorted(floors):
+        w = sum(c["load_w"] for c in circuits if c["points"] and c["points"][0]["floor"] == fno)
+        if fno == min(floors):
+            at = db
+        else:
+            st = next((r for f in twin.floors if f.floor_no == fno for r in f.rooms if (r.type or "") in ("stair", "passage", "lounge")), None)
+            at = _wall_point(st, "front", 0.9) if st else db
+        boards.append({"floor": fno, "main": fno == min(floors), "at": _r(at), "load_kw": round(w / 1000, 1),
+                       "feed": None if fno == min(floors) else "sub-main from the main board, 6 mm² copper (practice)"})
+    septic = None
+    if not brief.get("sewer_available", True):  # no municipal sewer: septic tank and soak pit in the front open space
+        septic = {**_septic(people), "at": _r((min(W - 4.0, sump[0] - 9.0), sump[1])), "soak_pit_at": _r((min(W - 4.0, sump[0] - 9.0) - 7.0, sump[1]))}
+    lightning = _lightning(W, D, sum(f.floor_height_ft for f in twin.floors) + 3.5)
     for fl in floors.values():  # each point's circuit, for the drawing
         for x in fl["fixtures"]:
             x.setdefault("circuit", None)
@@ -278,14 +363,15 @@ def analyse(twin: HouseTwin) -> Dict[str, Any]:
     return {"stacks": [_r(s) for s in stacks], "overhead_tank": _r(oht), "distribution_board": _r(db), "sump": _r(sump), "meter": _r(meter),
             "inspection_chambers": [_r(c) for c in ics], "sewer": sewer, "sewer_runs": sewer_runs, "underground": underground, "pump_line": [_r(sump), _r((oht[0], sump[1])), _r(oht)],
             "floors": floors, "connected_load_kw": load_kw,
-            "circuits": circuits, "main_mcb_a": 32 if load_kw <= 7 else 40 if load_kw <= 9 else 63, "rccb_ma": 30, "earth_pits": 2,
+            "circuits": circuits, "main_mcb_a": 32 if load_kw <= 7 else 40 if load_kw <= 9 else 63, "rccb_ma": svc["rccb_ma"], "earth_pits": svc["earth_pits"],
             "vents": [{"at": _r(s), "top_ft": round(roof_ft + 5.0, 1)} for s in stacks],
             "gully_traps": [_r(g) for g in gullies], "downpipes": downpipes,
             "rainwater": {"harvesting": rwh, "roof_m2": round(roof_area_m2, 1), "to": "harvesting pit" if rwh else "storm drain",
                           "why": f"Plot {plot_m2:.0f} m²: harvesting is {'required' if rwh else 'not required'} (DCPR 2034, 500 m² and more)"},
-            "storage": {"people": people, "lpcd": LPCD, "demand_l_day": demand_l, "overhead_tank_l": _tank(demand_l), "sump_l": _tank(demand_l),
-                        "why": f"{people} people × {LPCD} l/day = {demand_l} l; one day each in the overhead tank and the sump"},
+            "storage": {"people": people, "lpcd": lpcd, "demand_l_day": demand_l, "overhead_tank_l": _tank(demand_l * days), "sump_l": _tank(demand_l * days),
+                        "why": f"{people} people × {lpcd} l/day = {demand_l} l; {days} day(s) each in the overhead tank and the sump"},
             "heights_ft": {"switchboard": Z["switchboard"], "socket": Z["socket"], "kitchen_socket": 3.6, "ac": Z["ac"], "geyser": Z["geyser"],
                            "water_run": Z_WATER, "drain_run": Z_DRAIN, "ceiling_gap": CEILING_GAP},
-            "rules": [{"area": a, "rule": t, "source": src, "verified": v} for a, t, src, v in RULES], "main_water_mm": 25, "branch_water_mm": 20, "soil_mm": 110, "waste_mm": 75,
+            "clashes": clashes, "boards": boards, "septic": septic, "lightning": lightning,
+            "rules": [{"area": a, "rule": t, "source": src, "verified": v} for a, t, src, v in RULES + EXTRA_RULES], "main_water_mm": 25, "branch_water_mm": 20, "soil_mm": 110, "waste_mm": 75,
             "method": "Fixtures per room; drains, water and wiring run along walls to stacks, the overhead tank and the board. Diagrammatic, not shop drawings."}
