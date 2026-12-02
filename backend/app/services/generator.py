@@ -162,6 +162,10 @@ def program(brief: Brief, r: Dict[str, Any], floors: int, parking: str, stilt: b
         add("rental_kitchen", "kitchen", f, 1)
         add("rental_bedroom", "bedroom", f, 1)
         add("rental_toilet", "toilet", f, 1)
+    if brief.bathrooms:  # the family's own count: more baths on the family floors (optional in the search, checked after)
+        have = sum(1 for x in rooms if x["type"] == "toilet" and not x["id"].startswith("rental"))
+        for i in range(max(0, brief.bathrooms - have)):
+            add(f"toilet_extra_{i + 1}", "toilet", family_floors[i % len(family_floors)], 2)
     for f in range(floors):
         if any(x["floor"] == f for x in rooms) and floors > 1:
             add(f"passage_{f}", "passage", f, 2)
@@ -228,7 +232,7 @@ def _bounds(room: Dict[str, Any], depth: float, stair: Dict[str, float]) -> Opti
         return None
     a = _aspect(room)
     lo = max(room["min_w"], room["min_area"] / depth, depth / a)
-    hi = min(a * depth, MAX_AREA.get(room["type"], 1e9) / depth)
+    hi = min(a * depth, max(MAX_AREA.get(room["type"], 1e9), room["min_area"]) / depth)
     return (lo, hi) if lo <= hi + 1e-6 else None
 
 

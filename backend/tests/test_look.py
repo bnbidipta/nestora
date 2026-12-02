@@ -26,7 +26,10 @@ def test_judge_catches_too_tall_roof():
     hid = _house(["kerala_nalukettu"])
     opts = orchestrator.start_options(hid, seed=2)["options"]
     sloped = next(o for o in opts if o["look"]["roof"]["pitch_deg"])
-    orchestrator.choose(hid, sloped["id"])
+    try:
+        orchestrator.choose(hid, sloped["id"])
+    except orchestrator.AcceptanceRequired as e:  # a compromise: accept exactly its changes, as the family would
+        orchestrator.choose(hid, sloped["id"], e.detail)
     twin = HouseTwinRepository.get(hid)
     assert JudgeService.validate_house(twin).passed
     twin.metadata["look"]["roof"]["pitch_deg"] = 70  # a roof far too steep for the height limit

@@ -105,4 +105,4 @@ def restore(house_id: str, n: int, _u: Optional[str] = Depends(require_edit)):
     if not 0 <= n < len(vs):
         raise HTTPException(status_code=404, detail="No such version.")
     x = vs[n]
-    return orchestrator.commit_edit(house_id, Brief(**x["brief"]), x["cand"], f"Restored: {x['note']}.")
+    return orchestrator.commit_edit(house_id, Brief(**x["brief"]), x["cand"], f"Restored: {x['note']}.", persist_brief=True)

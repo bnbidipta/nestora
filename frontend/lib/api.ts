@@ -46,13 +46,18 @@ async function fetchAwake(url: string, init: RequestInit): Promise<Response> {
 }
 
 /** fetch + JSON with a readable error for non-2xx responses. */
+/** An API error that keeps the server's structured detail (e.g. the changes a compromise needs accepted). */
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public detail?: any) { super(message); }
+}
+
 async function call<T = any>(path: string, init: RequestInit = {}, houseId?: string): Promise<T> {
   const headers = { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(await authHeaders(houseId)), ...init.headers };
   const res = await fetchAwake(`${API_BASE}${path}`, { ...init, headers });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = json?.detail || json?.error?.message || `Request failed (${res.status})`;
-    throw new Error(typeof msg === 'string' ? msg : 'Request failed');
+    const msg = json?.detail?.message || json?.detail || json?.error?.message || `Request failed (${res.status})`;
+    throw new ApiError(typeof msg === 'string' ? msg : 'Request failed', res.status, json?.detail);
   }
   return json as T;
 }
@@ -133,6 +138,9 @@ export interface Brief {
   extracted?: Record<string, unknown>;
   sewer_available?: boolean;
   soil_sbc_kn_m2?: number | null;
+  bathrooms?: number | null;  // empty: as many as the plan derives; only reachable ones count
+  sources?: Record<string, 'user' | 'default' | 'site'>;  // which answers the family set (they become requirements)
+  priorities?: Record<string, 'required' | 'preferred'>;  // requirement id -> the family's own priority
   traditions: Record<string, Strictness>;
   styles: string[];
   styles_locked: boolean;
@@ -165,11 +173,28 @@ export interface Option {
   preview: { f: number; id: string; t: string; x: number; y: number; w: number; d: number }[];
   look?: import('./house3d').Look;
   tradition_relaxed?: boolean;
+  // the family's brief against this option (backend services/requirements.py)
+  requirements?: Requirement[];
+  meets_brief?: boolean;
+  requires_acceptance?: boolean;
+  unmet_required?: string[];
+  compromises?: string[];
 }
+
+export interface Requirement {
+  id: string; priority: 'required' | 'preferred'; requested: unknown; observed: unknown; status: 'met' | 'unmet';
+  evidence: string[]; source: string;
+}
+
+/** What the search established: match, searching, compromise_only, infeasible, search_limit, busy, error, no_match. */
+export interface SearchStatus { status: string; why?: string; scope?: Record<string, unknown> }
+
+export interface Acceptance { brief_revision: number; candidate_id: string; items: string[] }
 
 export interface OptionsResponse {
   success: boolean; status: string; round?: number; options: Option[]; reason?: string; exhausted?: boolean;
   pending?: number;  // solver designs still on their way (they join the board as new cards)
+  search_status?: string; search?: SearchStatus; brief_revision_id?: number;
 }
 
 export interface ExistingPlan {
@@ -217,24 +242,27 @@ export const sendContact = (body: { topic: string; message: string; email?: stri
   call<{ success: boolean }>('/api/v1/contact', { method: 'POST', body: JSON.stringify(body) });
 
 export const optionsProgress = (houseId: string) =>
-  call<{ round: number; options: Option[]; pending: number }>(`/api/v1/house/${houseId}/options`, {}, houseId);
+  call<{ round: number; options: Option[]; pending: number; search?: SearchStatus }>(`/api/v1/house/${houseId}/options`, {}, houseId);
 
 export const selectOptions = (houseId: string, keep: string[], discard: string[]) =>
   call<OptionsResponse>(`/api/v1/house/${houseId}/options/select`, { method: 'POST', body: JSON.stringify({ keep, discard }) }, houseId);
 
-export const chooseOption = (houseId: string, id: string) =>
-  call<{ success: boolean; status: string }>(`/api/v1/house/${houseId}/options/choose`, { method: 'POST', body: JSON.stringify({ id }) }, houseId);
+export const chooseOption = (houseId: string, id: string, accept?: Acceptance) =>
+  call<{ success: boolean; status: string; status_reasons?: string[] }>(`/api/v1/house/${houseId}/options/choose`,
+    { method: 'POST', body: JSON.stringify({ id, accept }) }, houseId);
 
 export const editHouse = (houseId: string, action: 'grow' | 'shrink' | 'mirror', room?: string) =>
   call<{ success: boolean; status: string }>(`/api/v1/house/${houseId}/edit`, { method: 'POST', body: JSON.stringify({ action, room }) }, houseId);
 
 export interface WhatIf {
   change: string; note: string; preview: Option['preview']; envelope_ft: [number, number]; dropped: string[];
+  possible?: boolean; applied?: boolean; preview_id?: string; outcome?: string; why?: string; repeated?: boolean;
   cost_inr: { low: number; expected: number; high: number }; cost_before_inr: { low: number; expected: number; high: number };
   built_up_sqft: number; built_up_before_sqft: number;
 }
-export const whatIf = (houseId: string, change: 'study' | 'guest' | 'floor' | 'kitchen', apply = false) =>
-  call<WhatIf & { success?: boolean; status?: string }>(`/api/v1/house/${houseId}/whatif`, { method: 'POST', body: JSON.stringify({ change, apply }) }, houseId);
+export const whatIf = (houseId: string, change: 'study' | 'guest' | 'floor' | 'kitchen', apply = false, previewId?: string) =>
+  call<WhatIf & { success?: boolean; status?: string }>(`/api/v1/house/${houseId}/whatif`,
+    { method: 'POST', body: JSON.stringify({ change, apply, preview_id: previewId }) }, houseId);
 
 export const makeVoteLink = (houseId: string) =>
   call<{ token: string }>(`/api/v1/house/${houseId}/vote-link`, { method: 'POST' }, houseId);

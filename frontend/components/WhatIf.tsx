@@ -20,12 +20,16 @@ export default function WhatIf({ houseId, onKept }: { houseId: string; onKept: (
 
   const ask = async (c: Change) => {
     setBusy(c); setMsg(null); setP(null);
-    try { setP(await whatIf(houseId, c)); setFloor(0); } catch (e) { setMsg(e instanceof Error ? e.message : 'That change could not be made.'); } finally { setBusy(null); }
+    try {
+      const r = await whatIf(houseId, c);
+      if (r.possible === false) { setP(null); setMsg(`Couldn’t make that change: ${r.why ?? 'no layout found'}. Your design is unchanged.`); }
+      else { setP(r); setFloor(0); }
+    } catch (e) { setMsg(e instanceof Error ? e.message : 'That change could not be made.'); } finally { setBusy(null); }
   };
   const keep = async () => {
     if (!p) return;
     setBusy('keep');
-    try { await whatIf(houseId, p.change as Change, true); setP(null); setMsg('Kept. The design, 3D and estimate are updated.'); onKept(); }
+    try { await whatIf(houseId, p.change as Change, true, p.preview_id); setP(null); setMsg('Kept. The design, 3D and estimate are updated.'); onKept(); }
     catch (e) { setMsg(e instanceof Error ? e.message : 'Could not keep that change.'); } finally { setBusy(null); }
   };
   const floors = p ? Array.from(new Set(p.preview.map((r) => r.f))).sort() : [];

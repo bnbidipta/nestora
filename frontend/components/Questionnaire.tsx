@@ -61,7 +61,18 @@ export default function Questionnaire() {
     const q = new URLSearchParams(window.location.search), w = Number(q.get('w')), d = Number(q.get('d'));
     if (w >= 15 && w <= 200 && d >= 15 && d <= 300) setB((x) => ({ ...x, plot_width_ft: w, plot_depth_ft: d }));
   }, []);
-  const set = <K extends keyof Brief>(k: K, v: Brief[K]) => setB((x) => ({ ...x, [k]: v }));
+  // every answer the family touches is theirs (a requirement); untouched defaults stay preferences
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const set = <K extends keyof Brief>(k: K, v: Brief[K]) => {
+    setB((x) => ({ ...x, [k]: v }));
+    setTouched((t) => (t.has(k as string) ? t : new Set(t).add(k as string)));
+  };
+  const flexible = (rid: string) => b.priorities?.[rid] === 'preferred';
+  const setFlexible = (rid: string, on: boolean) => setB((x) => {
+    const p = { ...(x.priorities ?? {}) };
+    if (on) p[rid] = 'preferred'; else delete p[rid];
+    return { ...x, priorities: p };
+  });
   const [styles, setStyles] = useState<StyleEntry[]>([]);
   const [traditions, setTraditions] = useState<{ id: string; name: string; description: string }[]>([]);
   const [group, setGroup] = useState(POPULAR);
@@ -147,7 +158,9 @@ export default function Questionnaire() {
       const id = houseId ?? (await createHouse({}));
       setHouseId(id);
       const consent = getConsent() === 'granted';  // training data only with analytics consent
-      const res = await saveBrief(id, { ...b, consent_training: consent, extracted: consent && extracted ? extracted.fields as Record<string, unknown> : {} });
+      const mine = new Set([...touched, ...Object.keys(extracted?.fields ?? {})]);  // kept from the description too
+      const sources = Object.fromEntries([...mine].map((k) => [k, 'user' as const]));
+      const res = await saveBrief(id, { ...b, sources, consent_training: consent, extracted: consent && extracted ? extracted.fields as Record<string, unknown> : {} });
       setUnderstood(res.understood);
       setWaitlist(res.waitlist);
       track('questionnaire_complete', { floors: b.floors_wanted, tier: b.tier });
@@ -258,6 +271,9 @@ export default function Questionnaire() {
               <NumberField label={tl('kids', 'Children')} value={b.kids} min={0} max={8} onChange={(v) => set('kids', v)} />
               <NumberField label={tl('bedrooms', 'Bedrooms')} value={beds} min={1} max={9} onChange={(v) => set('bedrooms', Number.isFinite(v) ? Math.max(1, v - (b.guest_room ? 1 : 0)) : null)}
                 info={`We suggest ${suggestedBeds}: one per couple, single adult, elder couple or single elder, and one per two children${b.guest_room ? ', plus the guest room' : ''}. Change it if you like.`} />
+              <NumberField label={tl('bathrooms', 'Bathrooms (optional)')} value={b.bathrooms ?? NaN} min={1} max={8} placeholder="As the plan needs"
+                onChange={(v) => set('bathrooms', Number.isFinite(v) && v >= 1 ? v : null)}
+                info="Leave empty and we plan one per bedroom suite plus a common one. A bathroom counts only if you can walk to it from a passage or room." />
               <NumberField label={tl('wfh_people', 'People working or studying from home')} value={b.wfh_people} min={0} max={8} onChange={(v) => set('wfh_people', v)} />
               <Toggle label={tl('elder_mobility_issue', 'Someone has trouble with stairs')} info="They get a ground-floor bedroom, wider doors and step-free access." checked={b.elder_mobility_issue} onChange={(v) => set('elder_mobility_issue', v)} />
               <Toggle label={tl('pets', 'Pets')} checked={b.pets} onChange={(v) => set('pets', v)} />
@@ -294,6 +310,35 @@ export default function Questionnaire() {
               <Toggle label={tl('master_dressing', 'Dressing area in master bedroom')} checked={b.master_dressing} onChange={(v) => set('master_dressing', v)} />
               <Toggle label={tl('terrace_garden', 'Terrace garden on top')} checked={b.terrace_garden} onChange={(v) => set('terrace_garden', v)} />
               <Toggle label={tl('rental_floor', 'Top floor as a rental unit')} info="Separate kitchen and entry." checked={b.rental_floor} onChange={(v) => set('rental_floor', v)} />
+              {(() => {
+                // everything you ask for is a must-have; tick what we may leave out when the plot is tight
+                const asked: [string, string, boolean][] = [
+                  ['household.storeys', `${b.floors_wanted} storeys`, true],
+                  ['household.car_count', 'Car parking', b.parking === 'car'],
+                  ['household.bathrooms', `${b.bathrooms} bathrooms`, !!b.bathrooms],
+                  ['room.study', 'Study', b.wfh_people > 0],
+                  ['room.guest', 'Guest bedroom', b.guest_room],
+                  ['room.laundry', 'Wash / utility area', b.laundry],
+                  ['room.puja', 'Puja space', b.puja !== 'none'],
+                  ['room.help', 'Room for help', b.help_room],
+                  ['room.store', 'Store room', b.store_room],
+                ];
+                const shown = asked.filter(([, , on]) => on);
+                return shown.length > 0 && (
+                  <fieldset className="sm:col-span-2 rounded-xl border border-line p-3">
+                    <legend className="px-1 text-sm text-ink">If the plot is tight, which of these can we drop?</legend>
+                    <p className="mb-2 text-xs text-muted">Unticked items are must-haves: any design without one asks you before you choose it.</p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      {shown.map(([rid, label]) => (
+                        <label key={rid} className="flex items-center gap-1.5 text-sm text-ink/90">
+                          <input type="checkbox" className="accent-terra" checked={flexible(rid)} onChange={(e) => setFlexible(rid, e.target.checked)} />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                );
+              })()}
               <Toggle label={tl('future_extra_floor', 'We may add a floor later')} info="Columns and footings are sized for it now, which costs a little more." checked={b.future_extra_floor} onChange={(v) => set('future_extra_floor', v)} />
             </div>
             <Header title="Room sizes (optional)" info="The smallest you would accept for each room. Leave blank and we size rooms to fit the plot. We never go below the building code; if your plot is tight, we may suggest compact rooms with fold-away furniture." />

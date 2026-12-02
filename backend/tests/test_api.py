@@ -15,6 +15,17 @@ def _new():
     return res.json()["house_id"], {"X-Edit-Token": res.json()["edit_token"]}
 
 
+def _choose(hid, auth, cid):
+    """Choose an option; when it changes something the family asked for, confirm exactly those changes (as the UI does)."""
+    r = client.post(f"/api/v1/house/{hid}/options/choose", json={"id": cid}, headers=auth)
+    if r.status_code == 409 and isinstance(r.json()["detail"], dict):
+        d = r.json()["detail"]
+        r = client.post(f"/api/v1/house/{hid}/options/choose", headers=auth, json={"id": cid, "accept": {
+            "brief_revision": d["brief_revision"], "candidate_id": d["candidate_id"], "items": d["items"]}})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 def test_health():
     assert client.get("/health").json()["status"] == "healthy"
 
@@ -40,7 +51,7 @@ def test_full_flow():
     assert r["options"][0]["id"] == ids[0] and len(r["options"]) >= 2
     assert any(v != 0 for v in r["prefs"].values())
 
-    r = client.post(f"/api/v1/house/{hid}/options/choose", json={"id": ids[0]}, headers=auth).json()
+    r = _choose(hid, auth, ids[0])
     assert r["status"] == "ready", r["judge_summary"]
     twin = client.get(f"/api/v1/house/{hid}").json()["data"]
     elder = [x for f in twin["floors"] for x in f["rooms"] if x["name"] == "bedroom_elder"]
@@ -103,15 +114,18 @@ def test_what_if_preview_then_keep():
     hid, auth = _new()
     client.post(f"/api/v1/house/{hid}/brief", json={**BRIEF, "plot_width_ft": 40, "plot_depth_ft": 60}, headers=auth)
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
-    client.post(f"/api/v1/house/{hid}/options/choose", json={"id": opts[0]["id"]}, headers=auth)
+    _choose(hid, auth, opts[0]["id"])
     assert client.post(f"/api/v1/house/{hid}/whatif", json={"change": "study", "apply": True}, headers=auth).status_code == 409  # preview first
     r = client.post(f"/api/v1/house/{hid}/whatif", json={"change": "study"}, headers=auth)
     assert r.status_code == 200, r.text
-    assert any(p["t"] == "study" for p in r.json()["preview"])
-    r = client.post(f"/api/v1/house/{hid}/whatif", json={"change": "study", "apply": True}, headers=auth)
+    w = r.json()
+    assert w["possible"], w  # a 40x60 plot has room for a study
+    assert any(p["t"] == "study" for p in w["preview"])  # reported only when the geometry has one
+    r = client.post(f"/api/v1/house/{hid}/whatif", json={"change": "study", "apply": True, "preview_id": w["preview_id"]}, headers=auth)
     assert r.status_code == 200 and r.json()["status"] in ("ready", "needs_review")
     twin = client.get(f"/api/v1/house/{hid}").json()["data"]
     assert any(rm["type"] == "study" for f in twin["floors"] for rm in f["rooms"])
+    assert twin["metadata"]["brief"]["wfh_people"] == 1  # the applied change is now the brief
 
 
 def test_family_vote_and_versions():
@@ -125,7 +139,7 @@ def test_family_vote_and_versions():
     r = client.post(f"/api/v1/house/{hid}/vote", json={"token": tok, "voter": "browser-aaaa1", "name": "Amma", "likes": [opts[1]["id"], "bogus"]})
     assert r.json()["tally"] == {opts[1]["id"]: ["Amma"]}
     assert client.get(f"/api/v1/house/{hid}/votes", headers=auth).json()["people"] == 1
-    client.post(f"/api/v1/house/{hid}/options/choose", json={"id": opts[0]["id"]}, headers=auth)
+    _choose(hid, auth, opts[0]["id"])
     assert client.post(f"/api/v1/house/{hid}/edit", json={"action": "mirror"}, headers=auth).status_code == 200
     vs = client.get(f"/api/v1/house/{hid}/versions").json()["versions"]
     assert len(vs) == 1
@@ -146,7 +160,7 @@ def test_exterior_choices_and_text():
     hid, auth = _new()
     client.post(f"/api/v1/house/{hid}/brief", json=BRIEF, headers=auth)
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
-    client.post(f"/api/v1/house/{hid}/options/choose", json={"id": opts[0]["id"]}, headers=auth)
+    _choose(hid, auth, opts[0]["id"])
     r = client.post(f"/api/v1/house/{hid}/exterior", json={"choices": {"railing": "glass", "window": "nope"}, "text": "exposed brick walls"}, headers=auth)
     assert r.status_code == 200, r.text
     ex = client.get(f"/api/v1/house/{hid}").json()["data"]["metadata"]["look"]["exterior"]
@@ -157,7 +171,7 @@ def test_render_queued_and_requeued_on_change():
     hid, auth = _new()
     client.post(f"/api/v1/house/{hid}/brief", json=BRIEF, headers=auth)
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
-    client.post(f"/api/v1/house/{hid}/options/choose", json={"id": opts[0]["id"]}, headers=auth)
+    _choose(hid, auth, opts[0]["id"])
     r1 = client.get(f"/api/v1/house/{hid}").json()["data"]["metadata"]["render"]
     assert r1["status"] == "queued" and r1["key"]
     client.post(f"/api/v1/house/{hid}/exterior", json={"choices": {"railing": "glass"}}, headers=auth)
@@ -174,7 +188,7 @@ def test_photo_request_falls_back_to_queue_without_gpu():
     buf = io.BytesIO(); Image.new("RGB", (64, 36), "white").save(buf, "PNG")
     img = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
     assert client.post(f"/api/v1/house/{hid}/photo", json={"image": img}, headers=auth).status_code == 409  # no design chosen yet
-    client.post(f"/api/v1/house/{hid}/options/choose", json={"id": opts[0]["id"]}, headers=auth)
+    _choose(hid, auth, opts[0]["id"])
     assert client.post(f"/api/v1/house/{hid}/photo", json={"image": "data:image/png;base64,bm90IGEgcG5n"}, headers=auth).status_code == 422
     r = client.post(f"/api/v1/house/{hid}/photo", json={"image": img}, headers=auth)
     assert r.status_code == 200
@@ -188,7 +202,7 @@ def test_photo_rejects_huge_png_header_and_repeat_requests():
     hid, auth = _new()
     client.post(f"/api/v1/house/{hid}/brief", json=BRIEF, headers=auth)
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
-    client.post(f"/api/v1/house/{hid}/options/choose", json={"id": opts[0]["id"]}, headers=auth)
+    _choose(hid, auth, opts[0]["id"])
     ihdr = struct.pack(">IIBBBBB", 30000, 30000, 8, 2, 0, 0, 0)  # claims 30000 x 30000: refused before decoding
     bomb = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr))
     assert client.post(f"/api/v1/house/{hid}/photo", json={"image": "data:image/png;base64," + base64.b64encode(bomb).decode()}, headers=auth).status_code == 422
@@ -215,7 +229,7 @@ def test_preview_needs_a_chosen_design_and_a_jpeg():
     assert client.post(f"/api/v1/house/{hid}/preview", json={"image": jpg}, headers=auth).status_code == 409
     client.post(f"/api/v1/house/{hid}/brief", json=BRIEF, headers=auth)
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
-    client.post(f"/api/v1/house/{hid}/options/choose", json={"id": opts[0]["id"]}, headers=auth)
+    _choose(hid, auth, opts[0]["id"])
     assert client.post(f"/api/v1/house/{hid}/preview", json={"image": "data:image/jpeg;base64,bm90IGEganBn"}, headers=auth).status_code == 422
     assert client.post(f"/api/v1/house/{hid}/preview", json={"image": jpg}, headers=auth).status_code == 200
     assert client.post(f"/api/v1/house/{hid}/preview", json={"image": jpg}).status_code in (401, 403)  # needs edit rights
