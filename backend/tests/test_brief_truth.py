@@ -153,9 +153,9 @@ def test_solver_outcomes_keep_their_meaning(monkeypatch):
     monkeypatch.setattr(solver, "TIME_LIMIT_S", 1e-6)
     assert solver.solve_ex(b, st, random.Random(0))["status"] == "search_limit"
     monkeypatch.undo()
-    two_cars = _brief(plot_width_ft=30, plot_depth_ft=50, floors_wanted=2, parking="car", cars=2)
-    res = solver.solve_ex(two_cars, {"floors": 2, "parking": "car", "stilt": False}, random.Random(0))
-    assert res["status"] == "infeasible" and res["scope"].get("room") == "porch" and "18" in res["why"]  # the cap, named
+    tiny = _brief(plot_width_ft=20, plot_depth_ft=30, floors_wanted=2, parking="car", cars=1, elders=1)
+    res = solver.solve_ex(tiny, {"floors": 2, "parking": "car", "stilt": False}, random.Random(0))
+    assert res["status"] == "infeasible" and res["scope"] and res["why"]  # proved under the model, with what it is about
     assert solver._LOCK.acquire(timeout=5)
     try:
         assert solver.solve_ex(b, st, random.Random(0))["status"] == "busy"

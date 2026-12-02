@@ -60,6 +60,21 @@ NON_FSI = ("porch",)  # open parking: non-FSI per DCPR 2034 Reg. 31(1) (unverifi
 TEMPLATE_TYPE_MAP = {"entrance": "porch", "family_lounge": "lounge", "store": None, "courtyard": None}
 
 
+BAY_W, BAY_L = 2.7, 5.0  # m per car bay (preliminary; the measured site's values replace these)
+
+
+def parking_bays(cars: int, independent: bool = True) -> Dict[str, Any]:
+    """Car bay geometry on its own axes: width across the frontage, length into the plot. Side by side when every car
+    must leave on its own; otherwise two-deep tandem. Its area cap follows the arrangement, not an interior room's."""
+    n = max(1, cars)
+    cols = n if independent else -(-n // 2)
+    rows = 1 if independent else min(2, n)
+    w, l = BAY_W * cols, BAY_L * rows
+    return {"min_w": w, "min_d": l, "min_area": round(w * l, 2), "max_area": round(w * l * 1.35, 2),
+            "aspect": max(3.0, round(max(w, l) / min(w, l) * 1.15, 2)), "bays": {"cars": n, "columns": cols, "rows": rows,
+                                                                             "arrangement": "side_by_side" if rows == 1 else "tandem"}}
+
+
 def _min_area(t: str, r: Dict[str, Any]) -> float:
     a = TYPES[t].get("area", 0)
     return {"hab": r["habitable_min_m2"], "kitchen": r["kitchen_min_m2"], "toilet": r["toilet_min_m2"]}.get(a, a)
@@ -100,7 +115,12 @@ def program(brief: Brief, r: Dict[str, Any], floors: int, parking: str, stilt: b
         add("entrance", "entrance", 0, 1)
     elif parking == "car":
         add("porch", "porch", 0, 1)
-        rooms[-1]["min_w"] = 2.7 * max(1, brief.cars)  # a 2.7 m bay per car
+        rooms[-1].update(parking_bays(brief.cars, brief.independent_cars))
+        # a separate front door only where the frontage can't hold the bays and the living room side by side; otherwise
+        # the living room is the front door (a smaller model, solved faster)
+        env_w = pack.envelope(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, r)["width_m"]
+        if rooms[-1]["min_w"] + max(TYPES["living"].get("min_w", 0), r["habitable_min_width_m"]) > env_w - 1e-6:
+            add("entrance", "entrance", 0, 3)
     else:  # two-wheelers park in the open front setback (drawn there), not inside the house
         add("entrance", "entrance", 0, 3)  # optional: the main door can open straight into the living room
     if floors > 1:
@@ -219,7 +239,12 @@ def _best_order(rooms: List[Dict[str, Any]], inner: List[int], ext: List[int], l
 
 
 def _aspect(room: Dict[str, Any]) -> float:
-    return TYPES[room["type"]].get("aspect", MAX_ASPECT.get(room["type"], 2.2))
+    return room.get("aspect") or TYPES[room["type"]].get("aspect", MAX_ASPECT.get(room["type"], 2.2))
+
+
+def max_area(room: Dict[str, Any]) -> float:
+    """A room's size cap: its own (e.g. a car bay's, from its arrangement), else the type's; never below its minimum."""
+    return max(room.get("max_area") or MAX_AREA.get(room["type"], 1e9), room["min_area"])
 
 
 def _bounds(room: Dict[str, Any], depth: float, stair: Dict[str, float]) -> Optional[tuple]:
@@ -228,11 +253,12 @@ def _bounds(room: Dict[str, Any], depth: float, stair: Dict[str, float]) -> Opti
         return (stair["width_m"], stair["width_m"]) if depth >= stair["length_m"] - 1e-6 else None
     if room["type"] == "lift":  # 1.6 m square core (car + wall), stacked beside the stair
         return (LIFT_M, LIFT_M) if depth >= LIFT_M - 1e-6 else None
-    if depth < max(room["min_d"], room["min_w"]) - 1e-6:
+    need_d = room["min_d"] if room.get("bays") else max(room["min_d"], room["min_w"])  # a bay's axes are its own
+    if depth < need_d - 1e-6:
         return None
     a = _aspect(room)
     lo = max(room["min_w"], room["min_area"] / depth, depth / a)
-    hi = min(a * depth, max(MAX_AREA.get(room["type"], 1e9), room["min_area"]) / depth)
+    hi = min(a * depth, max_area(room) / depth)
     return (lo, hi) if lo <= hi + 1e-6 else None
 
 
@@ -382,8 +408,9 @@ def _row_depths(rooms: List[Dict[str, Any]], env: Dict[str, float], r: Dict[str,
     floor_min = {z: (2.4 if demand[z] > 0 else 0.0) for z in ZONES}
     if any(x["type"] == "stair" for x in rooms):
         floor_min["middle"] = max(floor_min["middle"], stair["length_m"])
-    if any(x["type"] == "porch" for x in rooms):
-        floor_min["front"] = max(floor_min["front"], TYPES["porch"]["min_d"])
+    for x in rooms:
+        if x["type"] == "porch":  # the bay's length into the plot (two-deep for tandem)
+            floor_min["front"] = max(floor_min["front"], x["min_d"])
     if sum(floor_min.values()) > D + 1e-6:
         return None
     tot = sum(demand.values()) or 1.0

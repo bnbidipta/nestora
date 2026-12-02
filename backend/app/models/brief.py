@@ -20,6 +20,11 @@ class Brief(BaseModel):
     floors_wanted: int = Field(default=2, ge=1, le=5)  # capped later by what the plot's rules allow
     parking: Literal["none", "two_wheeler", "car"] = "two_wheeler"
     cars: int = Field(default=1, ge=0, le=4)
+    # each car must be able to leave without moving another (side by side); False allows tandem (one behind the other)
+    independent_cars: bool = True
+    # the vehicle gate on the frontage: [from, to] in ft from the plot's left corner as seen from the road (site survey);
+    # None: not surveyed, a gate is assumed wherever the car bay meets the front setback
+    gate_ft: Optional[List[float]] = Field(default=None, min_length=2, max_length=2)
     two_wheelers: int = Field(default=0, ge=0, le=6)
     flood_prone: bool = False  # street waterlogs in monsoon -> higher plinth
     future_extra_floor: bool = False  # size columns/footings for one more storey later
