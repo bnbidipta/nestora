@@ -50,7 +50,7 @@ def evaluate(brief: Brief, c: Dict[str, Any], prefs: Dict[str, float]) -> Dict[s
     derive.apply(twin, brief, c, engines=False)
     judge = JudgeService.validate_house(twin)
     trad = traditions.evaluate(c, brief.facing, brief.traditions)
-    req = requirements.check(brief, c, trad["veto"])
+    req = requirements.check(brief, c, trad["veto"], twin)  # with the twin: columns in the car bay are checked too
     s = rank.score(brief, c, prefs, trad["score"], len(judge.warnings), req)
     tier = twin.metadata["boq"]["tiers"][brief.tier]
     return {
@@ -483,7 +483,7 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     twin.metadata["chosen_candidate"] = cand
     twin.metadata.pop("pool", None)  # keep the stored twin small once a design is chosen
     # ready only with the Judge passed, every room on the route screen, and the family's brief met or its changes accepted
-    req = requirements.check(brief, cand, trad["veto"])
+    req = requirements.check(brief, cand, trad["veto"], twin)
     acc = twin.metadata.get("accepted_changes") or {}
     accepted = acc.get("brief_revision") == twin.metadata.get("brief_revision", 0) and set(req["unmet_required"]) <= set(acc.get("items", []))
     reasons = []

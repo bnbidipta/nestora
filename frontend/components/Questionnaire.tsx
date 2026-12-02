@@ -286,7 +286,7 @@ export default function Questionnaire() {
           <div className="space-y-6">
             <Header title="Rooms and how you live" />
             <div className="grid gap-5 sm:grid-cols-2">
-              <NumberField label={tl('floors_wanted', 'Floors')} value={b.floors_wanted} min={1} max={5} onChange={(v) => setB((x) => ({ ...x, floors_wanted: v, lift: v >= LIFT_FROM ? 'lift' : x.lift }))}
+              <NumberField label={tl('floors_wanted', 'Floors')} value={b.floors_wanted} min={1} max={5} onChange={(v) => { setB((x) => ({ ...x, floors_wanted: v, lift: v >= LIFT_FROM ? 'lift' : x.lift })); setTouched((t) => new Set(t).add('floors_wanted')); }}
                 info={`Counting the ground floor. The building rules for your plot and road set the maximum. A lift is required from ${LIFT_FROM} floors.`} />
               {b.floors_wanted >= LIFT_FROM ? (
                 <Select label="Lift" value="lift" onChange={() => {}} info={`Required from ${LIFT_FROM} floors.`} options={[{ value: 'lift', label: 'Lift (required)' }]} />
@@ -294,8 +294,15 @@ export default function Questionnaire() {
                 <Select label={tl('lift', 'Lift')} value={b.lift} onChange={(v) => set('lift', v)} info={elderCount > 0 ? 'Recommended, since elders live here.' : undefined}
                   options={[{ value: 'none', label: 'No lift' }, { value: 'shaft', label: 'Leave space for a lift later' }, { value: 'lift', label: 'Lift now' }]} />
               ) : <div className="hidden sm:block" />}
-              <NumberField label={tl('cars', 'Cars')} value={b.cars} min={0} max={4} onChange={(v) => setB((x) => ({ ...x, cars: v, parking: parkingOf(v, x.two_wheelers) }))} />
-              <NumberField label={tl('two_wheelers', 'Two-wheelers')} value={b.two_wheelers} min={0} max={6} onChange={(v) => setB((x) => ({ ...x, two_wheelers: v, parking: parkingOf(x.cars, v) }))} />
+              <NumberField label={tl('cars', 'Cars')} value={b.cars} min={0} max={4} onChange={(v) => {
+                setB((x) => ({ ...x, cars: v, parking: parkingOf(v, x.two_wheelers) }));
+                setTouched((t) => new Set(t).add('cars').add('parking'));
+              }} />
+              {b.cars >= 2 && (
+                <Toggle label="Each car must be able to leave on its own" checked={b.independent_cars ?? true} onChange={(v) => set('independent_cars', v)}
+                  info="On: cars park side by side. Off: one may park behind the other (tandem), which needs less width." />
+              )}
+              <NumberField label={tl('two_wheelers', 'Two-wheelers')} value={b.two_wheelers} min={0} max={6} onChange={(v) => { setB((x) => ({ ...x, two_wheelers: v, parking: parkingOf(x.cars, v) })); setTouched((t) => new Set(t).add('two_wheelers').add('parking')); }} />
               <Select label={tl('kitchen', 'Kitchen')} value={b.kitchen} onChange={(v) => set('kitchen', v)}
                 options={[{ value: 'closed', label: 'Closed kitchen' }, { value: 'open', label: 'Open kitchen' }]} />
               <Select label={tl('bedroom_privacy', 'Bedroom doors')} value={b.bedroom_privacy} onChange={(v) => set('bedroom_privacy', v)}

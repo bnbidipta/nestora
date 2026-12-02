@@ -138,7 +138,9 @@ export interface Brief {
   extracted?: Record<string, unknown>;
   sewer_available?: boolean;
   soil_sbc_kn_m2?: number | null;
-  bathrooms?: number | null;  // empty: as many as the plan derives; only reachable ones count
+  bathrooms?: number | null;
+  independent_cars?: boolean;  // false allows tandem parking
+  gate_ft?: [number, number] | null;  // surveyed vehicle gate on the frontage, ft from the left corner  // empty: as many as the plan derives; only reachable ones count
   sources?: Record<string, 'user' | 'default' | 'site'>;  // which answers the family set (they become requirements)
   priorities?: Record<string, 'required' | 'preferred'>;  // requirement id -> the family's own priority
   traditions: Record<string, Strictness>;

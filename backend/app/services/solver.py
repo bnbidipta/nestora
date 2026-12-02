@@ -41,7 +41,8 @@ def _rect(m, W, D, y_min, rm, present=None):
     so a left-out room adds no constraint (HANDOFF PR 1: an absent 15 m2 study made the model infeasible)."""
     t = rm["type"]
     lo = max(1, int(round(rm["min_w"] * S)))
-    lo_d = max(lo, int(round(rm.get("min_d", 0) * S)))
+    lo_d = int(round(rm.get("min_d", 0) * S)) if rm.get("bays") else max(lo, int(round(rm.get("min_d", 0) * S)))
+    lo_d = max(1, lo_d)  # a car bay's length is its own axis: widening it for a second car doesn't deepen it
     x, y = m.NewIntVar(0, W, f"x_{rm['key']}"), m.NewIntVar(y_min, D, f"y_{rm['key']}")
     # minimum width/depth stay in the domains (always satisfiable on their own, and they keep the search fast); the
     # bounds that can contradict each other (area, cap, aspect, an edit's resize) bind only a present room
@@ -56,10 +57,10 @@ def _rect(m, W, D, y_min, rm, present=None):
     area = m.NewIntVar(0, W * D, f"a_{rm['key']}")
     m.AddMultiplicationEquality(area, [w, h])
     when(m.Add(area >= int(rm["min_area"] * S * S)))
-    cap = generator.MAX_AREA.get(t) or CAP.get(t)
+    cap = rm.get("max_area") or generator.MAX_AREA.get(t) or CAP.get(t)
     if cap:
         when(m.Add(area <= int(max(cap, rm["min_area"]) * S * S)))  # the family's own size wins over the generic cap
-    asp = generator.TYPES[t].get("aspect", generator.MAX_ASPECT.get(t, 2.2))
+    asp = rm.get("aspect") or generator.TYPES[t].get("aspect", generator.MAX_ASPECT.get(t, 2.2))
     if asp < 50:
         when(m.Add(10 * w <= int(asp * 10) * h))
         when(m.Add(10 * h <= int(asp * 10) * w))
@@ -133,8 +134,8 @@ def preflight(brief: Brief, strat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     env = pack.envelope(W_m, D_m, r)
     rooms = generator.program(brief, r, strat["floors"], strat["parking"], strat["stilt"])
     for rm in rooms:
-        cap = generator.MAX_AREA.get(rm["type"]) or CAP.get(rm["type"])
-        need = max(rm["min_area"], rm["min_w"] * max(rm.get("min_d", 0), rm["min_w"]))
+        cap = rm.get("max_area") or generator.MAX_AREA.get(rm["type"]) or CAP.get(rm["type"])
+        need = max(rm["min_area"], rm["min_w"] * (rm.get("min_d", 0) if rm.get("bays") else max(rm.get("min_d", 0), rm["min_w"])))
         if rm["prio"] == 1 and cap and need > max(cap, rm["min_area"]) + 1e-6:
             return {"status": "infeasible", "scope": {"room": rm["id"], "min_m2": round(need, 2), "cap_m2": cap},
                     "why": f"{rm['id']} needs at least {need:.1f} m² but the model caps it at {cap:g} m²."}
@@ -293,8 +294,22 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
                 m.Add(v["y"] == by).OnlyEnforceIf(e[2])
                 m.Add(v["y"] + v["h"] == by + bd).OnlyEnforceIf(e[3])
                 m.AddBoolOr(e).OnlyEnforceIf(p)
-            if rm["type"] in ("porch", "entrance") or (rm["type"] == "living" and f == first_living and not any(x["type"] == "entrance" for x in fr)):
+            if rm["type"] in ("porch", "entrance"):
                 m.Add(v["y"] == 0).OnlyEnforceIf(p)
+                if rm["type"] == "porch" and brief.gate_ft and rm.get("bays"):  # driven in through the surveyed gate
+                    side = (W_m - env["width_m"]) / 2
+                    g0, g1 = (int(round((g * pack.FT - side) * S)) for g in sorted(brief.gate_ft))
+                    lo_o, hi_o = m.NewIntVar(-W, W, ""), m.NewIntVar(-W, 2 * W, "")
+                    m.AddMaxEquality(lo_o, [v["x"], m.NewConstant(g0)])
+                    m.AddMinEquality(hi_o, [v["x"] + v["w"], m.NewConstant(g1)])
+                    need = int(round((generator.BAY_W * rm["bays"]["columns"] - 0.3) * S))
+                    m.Add(hi_o - lo_o >= need).OnlyEnforceIf(p)
+            elif rm["type"] == "living" and f == first_living:  # the living room is the front door only without an entrance
+                ent = next((x for x in fr if x["type"] == "entrance"), None)
+                if ent is None:
+                    m.Add(v["y"] == 0)
+                elif ent["prio"] >= 2:  # an optional entrance: when it is left out, the living room takes the front
+                    m.Add(v["y"] == 0).OnlyEnforceIf(present[ent["id"]].Not())
 
         # circulation is one connected tree rooted at the front door (ground) or the stair (upper floors):
         # each circulation room links to one strictly closer to the root, so there are no closed loops
@@ -302,11 +317,29 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
         root = next((x for x in circ if x["type"] == "entrance"), None) or next((x for x in circ if x["type"] == "living"), None)             if f == first_living else next((x for x in circ if x["type"] == "stair"), None)
         if f < first_living:  # stilt floor: porch and the stair hall only
             root = next((x for x in circ if x["type"] == "entrance"), None) or next((x for x in circ if x["type"] == "stair"), None)
+        # an optional entrance roots the tree only when it is placed; left out, the living room is the front door and root
+        alt = next((x for x in circ if x["type"] == "living"), None) if root and root["type"] == "entrance" and root["prio"] >= 2 else None
         if root:
             dist = {x["id"]: m.NewIntVar(0, len(circ), "") for x in circ}
-            m.Add(dist[root["id"]] == 0)
+            if alt:
+                m.Add(dist[root["id"]] == 0).OnlyEnforceIf(present[root["id"]])
+                m.Add(dist[alt["id"]] == 0).OnlyEnforceIf(present[root["id"]].Not())
+            else:
+                m.Add(dist[root["id"]] == 0)
             for x in circ:
                 if x is root:
+                    continue
+                if x is alt:  # needs a link only while the entrance is there to be the root
+                    links = []
+                    for o in circ:
+                        if o is x:
+                            continue
+                        e = m.NewBoolVar("")
+                        m.AddImplication(e, present[o["id"]])
+                        m.Add(dist[o["id"]] + 1 <= dist[x["id"]]).OnlyEnforceIf(e)
+                        m.AddImplication(e, _adjacent(m, vars_[x["id"]], vars_[o["id"]]))
+                        links.append(e)
+                    m.AddBoolOr(links).OnlyEnforceIf([present[x["id"]], present[root["id"]]])
                     continue
                 links = []
                 for o in circ:

@@ -1,0 +1,59 @@
+{
+  "id": "provisional-30x50-g1-car-elder",
+  "status": "provisional_unverified",
+  "note": "Synthetic stand-in for the surveyed BMC reference site HANDOFF.md asks for (PR 2). No third-party drawing is used. Replace the site block and the reference plan with surveyed values and a local architect's workable design; the tests read only this file.",
+  "proves": [
+    "the parking model can represent a single side-by-side bay entered from a surveyed gate",
+    "a separate pedestrian entrance lets the living room sit behind it",
+    "an elder's ground-floor bedroom and bath are reachable from the street entrance at the stated levels"
+  ],
+  "does_not_prove": [
+    "rule applicability under BMC for any real plot (the Mumbai pack is an unverified draft)",
+    "door positions and clear widths (PR 3)",
+    "structural adequacy"
+  ],
+  "site": {
+    "authority": "BMC (assumed)",
+    "rules_pack": "mumbai.draft (unverified)",
+    "plot_ft": [30, 50],
+    "frontage": "front edge only (single frontage)",
+    "road_width_m": 9,
+    "facing": "E",
+    "gate_ft": [4.5, 14.5],
+    "levels_m": {"road": 0.0, "plinth": 0.45},
+    "surveyed": false
+  },
+  "brief": {
+    "city": "mumbai", "plot_width_ft": 30, "plot_depth_ft": 50, "road_width_m": 9, "facing": "E",
+    "floors_wanted": 2, "parking": "car", "cars": 1, "independent_cars": true, "gate_ft": [4.5, 14.5],
+    "couples": 1, "kids": 2, "elder_singles": 1, "bedrooms": 4, "bathrooms": 3, "puja": "none",
+    "traditions": {}, "budget_inr": 8000000
+  },
+  "plan": {
+    "units": "m, envelope coordinates: x from the left setback line, y from the front setback line",
+    "floors": 2,
+    "rooms": [
+      {"id": "porch", "type": "porch", "floor": 0, "x": 0.0, "y": 0.0, "w": 2.9, "d": 5.0},
+      {"id": "entrance", "type": "entrance", "floor": 0, "x": 2.9, "y": 0.0, "w": 3.24, "d": 1.5},
+      {"id": "living", "type": "living", "floor": 0, "x": 2.9, "y": 1.5, "w": 3.24, "d": 3.5},
+      {"id": "kitchen", "type": "kitchen", "floor": 0, "x": 0.0, "y": 5.0, "w": 2.9, "d": 3.15},
+      {"id": "passage_0", "type": "passage", "floor": 0, "x": 2.9, "y": 5.0, "w": 1.34, "d": 3.15},
+      {"id": "stair_0", "type": "stair", "floor": 0, "x": 4.24, "y": 5.0, "w": 1.9, "d": 3.15},
+      {"id": "bedroom_elder", "type": "bedroom_elder", "floor": 0, "x": 0.0, "y": 8.15, "w": 4.24, "d": 2.59},
+      {"id": "toilet_elder", "type": "toilet", "floor": 0, "x": 4.24, "y": 8.15, "w": 1.9, "d": 2.59},
+      {"id": "bedroom_master", "type": "bedroom_master", "floor": 1, "x": 0.0, "y": 0.0, "w": 3.2, "d": 5.0},
+      {"id": "bedroom_2", "type": "bedroom", "floor": 1, "x": 3.2, "y": 0.0, "w": 2.94, "d": 5.0},
+      {"id": "toilet_master", "type": "toilet", "floor": 1, "x": 0.0, "y": 5.0, "w": 1.6, "d": 3.15},
+      {"id": "passage_1", "type": "passage", "floor": 1, "x": 1.6, "y": 5.0, "w": 2.64, "d": 3.15},
+      {"id": "stair_1", "type": "stair", "floor": 1, "x": 4.24, "y": 5.0, "w": 1.9, "d": 3.15},
+      {"id": "bedroom_3", "type": "bedroom", "floor": 1, "x": 0.0, "y": 8.15, "w": 4.24, "d": 2.59},
+      {"id": "toilet_1", "type": "toilet", "floor": 1, "x": 4.24, "y": 8.15, "w": 1.9, "d": 2.59}
+    ]
+  },
+  "negative_variants": {
+    "gate_moved": {"gate_ft": [17.0, 27.0], "fails": "household.car_count"},
+    "column_in_bay": {"column_ft": [4.75, 8.2], "fails": "household.car_count"},
+    "flood_plinth": {"flood_prone": true, "fails": "elder.street_route"},
+    "tandem_for_independent": {"porch": {"w": 2.9, "d": 10.0}, "cars": 2, "fails": "household.car_count"}
+  }
+}
