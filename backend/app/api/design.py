@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from backend.app.models.brief import Brief
-from backend.app.services import derive, generator, llm, orchestrator, pack, photo, traditions, solver
+from backend.app.services import derive, generator, llm, orchestrator, pack, photo, traditions, solver, telemetry
 from backend.app.api import swipe
 from backend.app.services.access import rate_limit, require_edit
 from backend.app.services.judge import JudgeService
@@ -190,6 +190,10 @@ def save_brief(house_id: str, brief: Brief, _u: Optional[str] = Depends(require_
     twin.metadata["brief"] = brief.model_dump()
     twin.metadata.pop("pool", None)
     twin.status = "draft"
+    if brief.extracted:  # (consented users only) how much of what the description filled in did they keep?
+        final = brief.model_dump()
+        changed = [k for k, v in brief.extracted.items() if final.get(k) != v]
+        telemetry.score("extraction_kept", 1 - len(changed) / len(brief.extracted), "changed: " + ", ".join(changed))
     HouseTwinRepository.save(twin)
     waitlist = None
     if brief.build_type != "new_plot":
