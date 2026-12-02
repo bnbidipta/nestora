@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.models.brief import Brief
 from backend.app.models.twin import HouseTwin
-from backend.app.services import derive, generator, layoutgen, llm, look, pack, rank, traditions
+from backend.app.services import derive, generator, layoutgen, llm, look, pack, rank, requirements, traditions
 from backend.app.services.judge import JudgeService
 from backend.app.services.repository import HouseTwinRepository
 
@@ -26,7 +26,17 @@ FT = 0.3048
 
 
 def brief_of(twin: HouseTwin) -> Brief:
-    return Brief(**twin.metadata.get("brief", {}))
+    """The brief designs are made from: the family's own, or the compact variant the search fell back to (stored apart,
+    so the family's brief is never rewritten by the search)."""
+    md = twin.metadata
+    return Brief(**(md.get("search_brief") or md.get("brief", {})))
+
+
+class AcceptanceRequired(ValueError):
+    """Choosing this option changes something the family asked for; they must accept exactly those changes."""
+    def __init__(self, detail: Dict[str, Any]):
+        super().__init__(detail["message"])
+        self.detail = detail
 
 
 def _preview(c: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -40,10 +50,18 @@ def evaluate(brief: Brief, c: Dict[str, Any], prefs: Dict[str, float]) -> Dict[s
     derive.apply(twin, brief, c, engines=False)
     judge = JudgeService.validate_house(twin)
     trad = traditions.evaluate(c, brief.facing, brief.traditions)
-    s = rank.score(brief, c, prefs, trad["score"], len(judge.warnings))
+    req = requirements.check(brief, c, trad["veto"])
+    s = rank.score(brief, c, prefs, trad["score"], len(judge.warnings), req)
     tier = twin.metadata["boq"]["tiers"][brief.tier]
     return {
         "id": c["id"], "pass": judge.passed and not trad["veto"], "judge": judge.to_dict(), "veto": trad["veto"],
+        # eligible: may be shown and chosen at all (Judge pass and every room on the route screen); the brief check
+        # below says whether it is the family's house or a compromise they would have to accept
+        "eligible": judge.passed and not req["route_blocked"], "tradition_relaxed": bool(trad["veto"]),
+        "requirements": req["requirements"], "meets_brief": req["meets_brief"] and not req["route_blocked"],
+        "requires_acceptance": req["requires_acceptance"], "unmet_required": req["unmet_required"],
+        "route_blocked": req["route_blocked"],
+        "compromises": [requirements.describe(i) for i in req["requirements"] if i["status"] == "unmet"],
         "traditions": {k: {"mode": v["mode"], "score": v["score"]} for k, v in trad["packs"].items()},
         "score": s,
         "summary": {
@@ -81,47 +99,74 @@ def _learned_arrangements(brief: Brief) -> List[Dict[str, Any]]:
         return []
 
 
-def _solved(brief: Brief, prefs: Dict[str, float], scored, seed: int, on_each=None) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+def _solved(brief: Brief, prefs: Dict[str, float], scored, seed: int, on_each=None,
+            report: Optional[Dict[str, Any]] = None) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """Merge: the generator's best layouts (one per strategy) become hints for the solver, which returns guaranteed
-    versions of them; with no usable generator layout, the solver works from the brief alone."""
+    versions of them; with no usable generator layout, the solver works from the brief alone. The requested scheme is
+    always searched. Library plans are used alone only when one of them meets the brief; otherwise the solver still
+    runs, so a compromised library plan never hides an exact solver result. `report` receives every attempt's outcome."""
     from backend.app.services import solver
     best: Dict[str, Dict[str, Any]] = {}
     for c, e in sorted(scored, key=lambda x: -x[1]["score"]["total"]):
         best.setdefault(str(c["strategy"]), c)
-    jobs = list(best.values())[:SOLVE]
     r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
-    if not jobs:
-        jobs = [{"strategy": s} for s in generator.strategies(brief, r)[:SOLVE]]
+    strats = generator.strategies(brief, r)
+    asked = strats[0]
+    jobs = list(best.values())
+    if str(asked) not in best:  # the family's own scheme is searched even when the generator found nothing for it
+        jobs.insert(0, {"strategy": asked})
+    else:
+        jobs.sort(key=lambda h: str(h["strategy"]) != str(asked))
+    jobs = jobs[:SOLVE] or [{"strategy": st} for st in strats[:SOLVE]]
     rng = random.Random(seed)
+    attempts: List[Dict[str, Any]] = []
+    if report is not None:
+        report["attempts"] = attempts
     from backend.app.services import library
-    try:  # pre-solved plans fitted to this plot (milliseconds); the live solver only runs when the library has none
-        lib = library.plans(brief, generator.strategies(brief, r), random.Random(seed))
-    except Exception:
+    try:  # pre-solved plans fitted to this plot (milliseconds)
+        lib = library.plans(brief, strats, random.Random(seed))
+    except Exception as e:  # noqa: BLE001 - recorded, never hidden
         log.warning("plan library failed", exc_info=True)
+        attempts.append({"source": "library", "status": "error", "why": f"{type(e).__name__}: {e}"})
         lib = []
+    out = [(c, evaluate(brief, c, prefs)) for c in lib]
     if lib:
-        out = [(c, evaluate(brief, c, prefs)) for c in lib]
-        if on_each:
-            for i, x in enumerate(out):
-                on_each(x, len(out) - i - 1)
+        attempts.append({"source": "library", "status": "feasible", "plans": len(lib)})
+    exact = any(e["eligible"] and e["meets_brief"] for _, e in out)
+    if on_each:
+        for i, x in enumerate(out):
+            on_each(x, len(out) - i - 1 + (0 if exact else len(jobs)))
+    if exact:
         return out
-
-    def one(i_h):
-        i, h = i_h
-        try:
-            return solver.solve(brief, h["strategy"], random.Random(seed + i), hint=h if "layout" in h else None)
-        except Exception:  # the solver is an addition; never block options
-            log.warning("solver failed", exc_info=True)
-            return None
-    out = []
-    for i_h in enumerate(jobs):  # sequential: building CP-SAT models from threads is not safe
-        s = one(i_h)
-        if s:
-            out.append((s, evaluate(brief, s, prefs)))
+    found = []
+    for i, h in enumerate(jobs):  # sequential: building CP-SAT models from threads is not safe
+        res = solver.solve_ex(brief, h["strategy"], random.Random(seed + i), hint=h if "layout" in h else None)
+        attempts.append({"source": "solver", "strategy": h["strategy"], "asked": str(h["strategy"]) == str(asked),
+                         "status": res["status"], "scope": res.get("scope", {}), "why": res.get("why", "")})
+        item = (res["candidate"], evaluate(brief, res["candidate"], prefs)) if res["candidate"] else None
+        if item:
+            found.append(item)
         if on_each:
-            on_each(out[-1] if s else None, len(jobs) - i_h[0] - 1)
-    rng.shuffle(out)
-    return out
+            on_each(item, len(jobs) - i - 1)
+    rng.shuffle(found)
+    return out + found
+
+
+def search_status(options: List[Dict[str, Any]], report: Optional[Dict[str, Any]], pending: int = 0) -> Dict[str, Any]:
+    """What the search established: match (an option meets the brief), searching, compromise_only (the family's scheme
+    was found but only without something they asked for), infeasible (proved under the encoded model, with scope),
+    search_limit, busy or error. Only the family's own scheme decides infeasible/search_limit."""
+    if any(o.get("eligible") and o.get("meets_brief") for o in options):
+        return {"status": "match"}
+    if pending:
+        return {"status": "searching"}
+    att = [a for a in (report or {}).get("attempts", []) if a.get("asked")]
+    if not att:
+        return {"status": "compromise_only" if options else "no_match"}
+    a = next((x for x in att if x["status"] == "feasible"), None) or next((x for x in att if x["status"] == "search_limit"), None) \
+        or next((x for x in att if x["status"] in ("busy", "error")), None) or att[0]
+    st = "compromise_only" if a["status"] == "feasible" else a["status"]
+    return {"status": st, "why": a.get("why", ""), "scope": a.get("scope", {})}
 
 
 def _fast(brief: Brief, prefs: Dict[str, float], seed: int) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
@@ -139,13 +184,11 @@ def _fast(brief: Brief, prefs: Dict[str, float], seed: int) -> List[Tuple[Dict[s
 
 
 def _rank(scored: List[Tuple[Dict[str, Any], Dict[str, Any]]]) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
-    good = [x for x in scored if x[1]["pass"]]
-    if len(good) < SHOW:  # strict traditions vetoed most code-compliant layouts: top up with the closest, flagged
-        relaxed = sorted((x for x in scored if x[1]["judge"]["pass"] and not x[1]["pass"]), key=lambda x: -x[1]["score"]["total"])
-        for _, e in relaxed:
-            e["tradition_relaxed"] = True
-        good = good + relaxed
-    good.sort(key=lambda x: -x[1]["score"]["total"])
+    """Eligible options only (Judge pass and route screen clear); the family's exact brief first, then by score."""
+    good = [x for x in scored if x[1]["eligible"] and not x[1]["veto"]]
+    if len(good) < SHOW:  # strict traditions vetoed most layouts: top up with the closest, flagged (tradition_relaxed)
+        good = good + [x for x in scored if x[1]["eligible"] and x[1]["veto"]]
+    good.sort(key=lambda x: (not x[1]["meets_brief"], -x[1]["score"]["total"]))
     return good
 
 
@@ -217,52 +260,70 @@ def start_options(house_id: str, seed: Optional[int] = None, background=None) ->
     brief = brief_of(twin)
     seed = seed if seed is not None else random.randrange(1 << 30)
     prefs = twin.metadata.get("prefs", {})
+    twin.metadata.pop("search_brief", None)
     scored = _fast(brief, prefs, seed)
     if not brief.compact and not _rank(scored):  # standard rooms don't fit: try compact rooms with fold-away furniture
         cb = brief.model_copy(update={"compact": True})
         cs = _fast(cb, prefs, seed)
         if _rank(cs):
             brief, scored = cb, cs
-            twin.metadata["brief"] = {**twin.metadata.get("brief", {}), "compact": True}
+            twin.metadata["search_brief"] = cb.model_dump()  # the family's brief stays as they wrote it
     fast = _rank(scored)
+    rev = twin.metadata.get("brief_revision", 0)
     if background and len(fast) >= FAST_SHOW:
         shown = _diverse(fast, FAST_SHOW, set())
         look.assign(brief, [c for c, _ in shown])
         shown = [(c, evaluate(brief, c, prefs)) for c, _ in shown]
+        opts = [e for _, e in shown]
         twin.metadata.update({
             "pool": [c for c, _ in fast[:POOL_KEEP]] + [c for c, _ in shown if c not in [g[0] for g in fast[:POOL_KEEP]]],
-            "options": [e for _, e in shown], "round": 1, "seed": seed, "prefs": prefs, "pending": SOLVE,
+            "options": opts, "round": 1, "seed": seed, "prefs": prefs, "pending": SOLVE,
             "labels": twin.metadata.get("labels", []), "seen": [c["id"] for c, _ in shown],
+            "search": search_status(opts, None, SOLVE),
         })
         twin.status = "choosing"
         HouseTwinRepository.save(twin)
         background(_add_solved, house_id, brief, prefs, scored, fast, seed)
-        return {"success": True, "status": "choosing", "round": 1, "options": twin.metadata["options"], "pool_size": len(fast),
-                "pending": SOLVE}
-    good = _rank(scored + _solved(brief, prefs, scored, seed))
+        return {"success": True, "status": "choosing", "round": 1, "options": opts, "pool_size": len(fast),
+                "pending": SOLVE, "search_status": twin.metadata["search"]["status"], "search": twin.metadata["search"],
+                "brief_revision_id": rev}
+    report: Dict[str, Any] = {}
+    good = _rank(scored + _solved(brief, prefs, scored, seed, report=report))
     if not good and not brief.compact:
         cb = brief.model_copy(update={"compact": True})
         cs = _fast(cb, prefs, seed)
-        good = _rank(cs + _solved(cb, prefs, cs, seed))
+        report2: Dict[str, Any] = {}
+        good = _rank(cs + _solved(cb, prefs, cs, seed, report=report2))
         if good:
-            brief = cb
-            twin.metadata["brief"] = {**twin.metadata.get("brief", {}), "compact": True}
+            brief, report = cb, report2
+            twin.metadata["search_brief"] = cb.model_dump()
     if not good:
-        twin.status = "infeasible"
-        twin.metadata["infeasible_reason"] = infeasible_reason(brief)
+        st = search_status([], report)
+        if st["status"] == "compromise_only":
+            st = {"status": "no_match", "why": "Layouts were found but none passed the checks with every room reachable."}
+        twin.status = "infeasible" if st["status"] == "infeasible" else "no_match"
+        reason = st.get("why") or ""
+        if st["status"] == "infeasible" and (st.get("scope") or {}).get("buildable_m2") is not None:
+            reason = f"{reason} {infeasible_reason(brief)}"
+        twin.metadata["infeasible_reason"] = reason.strip() or infeasible_reason(brief)
+        twin.metadata["search"] = st
         HouseTwinRepository.save(twin)
-        return {"success": False, "status": "infeasible", "reason": twin.metadata["infeasible_reason"], "options": []}
+        return {"success": False, "status": twin.status, "reason": twin.metadata["infeasible_reason"], "options": [],
+                "search_status": st["status"], "search": st, "brief_revision_id": rev}
     shown = _diverse(good, SHOW, set())
     look.assign(brief, [c for c, _ in shown])
     shown = [(c, evaluate(brief, c, prefs)) for c, _ in shown]
+    opts = [e for _, e in shown]
+    st = search_status(opts, report)
     twin.metadata.update({
         "pool": [c for c, _ in good[:POOL_KEEP]] + [c for c, _ in shown if c not in [g[0] for g in good[:POOL_KEEP]]],
-        "options": [e for _, e in shown], "round": 1, "seed": seed, "prefs": prefs,
-        "labels": twin.metadata.get("labels", []), "seen": [c["id"] for c, _ in shown],
+        "options": opts, "round": 1, "seed": seed, "prefs": prefs,
+        "labels": twin.metadata.get("labels", []), "seen": [c["id"] for c, _ in shown], "search": st,
     })
     twin.status = "choosing"
     HouseTwinRepository.save(twin)
-    return {"success": True, "status": "choosing", "round": 1, "options": twin.metadata["options"], "pool_size": len(good)}
+    return {"success": True, "status": "choosing", "round": 1, "options": opts, "pool_size": len(good),
+            "search_status": st["status"], "search": st, "brief_revision_id": rev}
 
 
 def _add_solved(house_id: str, brief: Brief, prefs: Dict[str, float], scored, fast, seed: int) -> None:
@@ -279,7 +340,7 @@ def _add_solved(house_id: str, brief: Brief, prefs: Dict[str, float], scored, fa
         md = twin.metadata
         pool = {c["id"]: c for c in md.get("pool", [])}
         shown = [pool[o["id"]] for o in md["options"] if o["id"] in pool]
-        if found and found[1]["pass"] and len(md["options"]) < SHOW and _sig(found[0]) not in {_sig(c) for c in shown}:
+        if found and found[1]["eligible"] and len(md["options"]) < SHOW and _sig(found[0]) not in {_sig(c) for c in shown}:
             c = found[0]
             look.assign(brief, [c], [o.get("look", {}).get("archetype") for o in md["options"]])
             md["options"].append(evaluate(brief, c, prefs))
@@ -288,8 +349,9 @@ def _add_solved(house_id: str, brief: Brief, prefs: Dict[str, float], scored, fa
         md["pending"] = left
         HouseTwinRepository.save(twin)
 
+    report: Dict[str, Any] = {}
     try:
-        _solved(brief, prefs, scored, seed, on_each=add)
+        _solved(brief, prefs, scored, seed, on_each=add, report=report)
     finally:  # top up to SHOW from the fast pool, distinct from what is shown
         twin = current()
         if twin:
@@ -306,6 +368,7 @@ def _add_solved(house_id: str, brief: Brief, prefs: Dict[str, float], scored, fa
                     md["seen"].append(c["id"])
                     sigs.add(_sig(c))
             md["pending"] = 0
+            md["search"] = search_status(md["options"], report)
             HouseTwinRepository.save(twin)
 
 
@@ -334,13 +397,13 @@ def select(house_id: str, keep: List[str], discard: List[str]) -> Dict[str, Any]
             child = generator.mutate(brief, pool[rng.choice(keep)], rng)
             if child and child["id"] not in seen:
                 ev = evaluate(brief, child, prefs)
-                if ev["pass"]:
+                if ev["eligible"] and not ev["veto"]:
                     found = (child, ev)
                     break
         if not found:  # fall back to the best unseen pool candidate under the updated preferences
             rest = [(c, evaluate(brief, c, prefs)) for cid, c in pool.items() if cid not in seen]
-            rest = [x for x in rest if x[1]["pass"]]
-            rest.sort(key=lambda x: -x[1]["score"]["total"])
+            rest = [x for x in rest if x[1]["eligible"] and not x[1]["veto"]]
+            rest.sort(key=lambda x: (not x[1]["meets_brief"], -x[1]["score"]["total"]))
             found = rest[0] if rest else None
         if found:
             look.assign(brief, [found[0]], [current[k].get("look", {}).get("archetype") for k in keep] + [n[0].get("look_archetype") for n in new])
@@ -358,19 +421,53 @@ def select(house_id: str, keep: List[str], discard: List[str]) -> Dict[str, Any]
             "exhausted": len(new) < len(discard)}
 
 
-def choose(house_id: str, cand_id: str) -> Dict[str, Any]:
+def choose(house_id: str, cand_id: str, accept: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Commit an option. One that changes something the family asked for needs `accept`: {brief_revision, candidate_id,
+    items} naming exactly those changes for this brief revision and this option."""
     twin = _get(house_id)
     brief = brief_of(twin)
     cand = next((c for c in twin.metadata.get("pool", []) if c["id"] == cand_id), None)
     if not cand:
         raise ValueError("That option is no longer available.")
+    rev = twin.metadata.get("brief_revision", 0)
+    req = requirements.check(brief, cand, traditions.evaluate(cand, brief.facing, brief.traditions)["veto"])
+    if req["requires_acceptance"]:
+        want = sorted(req["unmet_required"])
+        a = accept or {}
+        if not (a.get("brief_revision") == rev and a.get("candidate_id") == cand_id and sorted(a.get("items") or []) == want):
+            raise AcceptanceRequired({
+                "message": "This option changes something you asked for. Confirm these changes to choose it.",
+                "brief_revision": rev, "candidate_id": cand_id, "items": want,
+                "changes": [requirements.describe(i) for i in req["requirements"] if i["id"] in want]})
+        twin.metadata["accepted_changes"] = {"brief_revision": rev, "candidate_id": cand_id, "items": want, "at": time.time()}
+    else:
+        twin.metadata.pop("accepted_changes", None)
     return _commit(twin, brief, cand, [f"Option {cand_id} chosen by the user."])
 
 
 VERSIONS = 10
 
 
-def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str]) -> Dict[str, Any]:
+REQ_IGNORE = ("exterior", "styles", "styles_locked", "free_text", "extracted", "consent_training")
+
+
+def _persist_brief(twin: HouseTwin, brief: Brief) -> None:
+    """An accepted change to the brief (a what-if the family applied, a restored version, exterior choices) becomes the
+    brief; the revision moves on only when something a requirement reads changed, so it invalidates old acceptances."""
+    md = twin.metadata
+    old = md.get("brief") or {}
+    new = {**brief.model_dump(), "overrides": old.get("overrides", {})}
+    if md.get("search_brief"):  # compact fallback in use: keep the family's own compact flag in their brief
+        md["search_brief"] = new
+        new = {**new, "compact": old.get("compact", False)}
+    if {k: v for k, v in new.items() if k not in REQ_IGNORE} != {k: v for k, v in old.items() if k not in REQ_IGNORE}:
+        md["brief_revision"] = md.get("brief_revision", 0) + 1
+    md["brief"] = new
+
+
+def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str], persist_brief: bool = False) -> Dict[str, Any]:
+    if persist_brief:
+        _persist_brief(twin, brief)
     prev = twin.metadata.get("chosen_candidate")
     if prev:  # keep the design this one replaces, so it can be restored
         twin.metadata["versions"] = ([{"note": twin.metadata.get("last_note", "Earlier design"), "at": time.time(),
@@ -385,7 +482,22 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     twin.metadata["chosen"] = cand["id"]
     twin.metadata["chosen_candidate"] = cand
     twin.metadata.pop("pool", None)  # keep the stored twin small once a design is chosen
-    twin.status = "ready" if judge.passed else "needs_review"
+    # ready only with the Judge passed, every room on the route screen, and the family's brief met or its changes accepted
+    req = requirements.check(brief, cand, trad["veto"])
+    acc = twin.metadata.get("accepted_changes") or {}
+    accepted = acc.get("brief_revision") == twin.metadata.get("brief_revision", 0) and set(req["unmet_required"]) <= set(acc.get("items", []))
+    reasons = []
+    if not judge.passed:
+        reasons.append("A code check failed: " + (judge.failures[0]["message"] if judge.failures else "see the review."))
+    if req["route_blocked"]:
+        reasons.append(f"Not reachable from {req['route_start'] or 'the entrance'}: {', '.join(req['route_blocked'])}.")
+    if req["requires_acceptance"] and not accepted:
+        reasons.append("Changes you asked for that are not accepted: " + "; ".join(
+            requirements.describe(i) for i in req["requirements"] if i["id"] in req["unmet_required"]) + ".")
+    twin.metadata["requirements"] = {**req, "accepted": bool(req["unmet_required"]) and accepted,
+                                     "brief_revision": twin.metadata.get("brief_revision", 0)}
+    twin.metadata["status_reasons"] = reasons
+    twin.status = "ready" if not reasons else "needs_review"
     # photoreal render (scripts/render_batch.py): keyed by the plan and the look, so a changed design never shows an old photo
     import hashlib
     key = hashlib.sha1(json.dumps([cand["id"], cand["layout"].get("rooms"), twin.metadata.get("look")], sort_keys=True, default=str).encode()).hexdigest()[:12]
@@ -399,7 +511,8 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     HouseTwinRepository.save(twin)
     _STRUCT_POOL.submit(_design_structure, twin.house_id, brief, run)
     return {"success": judge.passed, "house_id": twin.house_id, "status": twin.status, "execution_trace": trace,
-            "judge_summary": judge.to_dict(), "decisions": decisions}
+            "judge_summary": judge.to_dict(), "decisions": decisions, "requirements": twin.metadata["requirements"],
+            "status_reasons": reasons}
 
 
 # at most two frame analyses at once; queued runs that a newer change superseded return immediately
@@ -427,8 +540,37 @@ def _design_structure(house_id: str, brief: Brief, run: str) -> None:
         HouseTwinRepository.save(twin)
 
 
-def commit_edit(house_id: str, brief: Brief, cand: Dict[str, Any], note: str) -> Dict[str, Any]:
-    return _commit(_get(house_id), brief, cand, [note])
+def commit_edit(house_id: str, brief: Brief, cand: Dict[str, Any], note: str, persist_brief: bool = False) -> Dict[str, Any]:
+    return _commit(_get(house_id), brief, cand, [note], persist_brief)
+
+
+class StalePreview(ValueError):
+    pass
+
+
+def commit_whatif(house_id: str, preview_id: Optional[str], change: str, note: str) -> Dict[str, Any]:
+    """Apply a what-if preview as one operation: it must still match the design and brief it was made from; the
+    preview is consumed in the same save as the new design; repeating an applied preview returns its result."""
+    twin = _get(house_id)
+    md = twin.metadata
+    done = md.get("whatif_applied") or {}
+    if preview_id and done.get("id") == preview_id:
+        return {**done["result"], "repeated": True}
+    pending = md.get("whatif")
+    if not pending or pending["change"] != change or (preview_id and pending.get("id") != preview_id):
+        raise StalePreview("Preview this change first.")
+    base = pending.get("base") or {}
+    if base.get("chosen") != md.get("chosen") or base.get("brief_revision") != md.get("brief_revision", 0):
+        md.pop("whatif", None)
+        HouseTwinRepository.save(twin)
+        raise StalePreview("The design changed after this preview. Preview the change again.")
+    md.pop("whatif", None)
+    res = _commit(twin, Brief(**pending["brief"]), pending["cand"], [note], persist_brief=True)
+    keep = {k: res[k] for k in ("success", "house_id", "status", "requirements", "status_reasons")}
+    twin = _get(house_id)
+    twin.metadata["whatif_applied"] = {"id": pending.get("id"), "result": keep}
+    HouseTwinRepository.save(twin)
+    return res
 
 
 def _get(house_id: str) -> HouseTwin:

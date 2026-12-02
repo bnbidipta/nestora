@@ -36,23 +36,33 @@ GROWS = ("living", "dining", "kitchen", "lounge", "bedroom", "bedroom_master", "
 PRIVATE = ("passage", "lounge", "entrance")  # what a private bedroom may open onto  # small rooms the old engine used to drop; the solver must find them a place
 
 
-def _rect(m, W, D, y_min, rm):
+def _rect(m, W, D, y_min, rm, present=None):
+    """A room rectangle. With `present` (an optional room's BoolVar), its size bounds bind only when it is placed,
+    so a left-out room adds no constraint (HANDOFF PR 1: an absent 15 m2 study made the model infeasible)."""
     t = rm["type"]
     lo = max(1, int(round(rm["min_w"] * S)))
+    lo_d = max(lo, int(round(rm.get("min_d", 0) * S)))
     x, y = m.NewIntVar(0, W, f"x_{rm['key']}"), m.NewIntVar(y_min, D, f"y_{rm['key']}")
-    w, h = m.NewIntVar(lo, W, f"w_{rm['key']}"), m.NewIntVar(max(lo, int(round(rm.get("min_d", 0) * S))), D, f"h_{rm['key']}")
+    # minimum width/depth stay in the domains (always satisfiable on their own, and they keep the search fast); the
+    # bounds that can contradict each other (area, cap, aspect, an edit's resize) bind only a present room
+    if present is not None:  # an optional room wider than the plot can still be left out
+        lo, lo_d = min(lo, W), min(lo_d, D)
+    w, h = m.NewIntVar(lo, W, f"w_{rm['key']}"), m.NewIntVar(lo_d, D, f"h_{rm['key']}")
+
+    def when(c):
+        return c.OnlyEnforceIf(present) if present is not None else c
     m.Add(x + w <= W)
     m.Add(y + h <= D)
     area = m.NewIntVar(0, W * D, f"a_{rm['key']}")
     m.AddMultiplicationEquality(area, [w, h])
-    m.Add(area >= int(rm["min_area"] * S * S))
+    when(m.Add(area >= int(rm["min_area"] * S * S)))
     cap = generator.MAX_AREA.get(t) or CAP.get(t)
     if cap:
-        m.Add(area <= int(cap * S * S))
+        when(m.Add(area <= int(max(cap, rm["min_area"]) * S * S)))  # the family's own size wins over the generic cap
     asp = generator.TYPES[t].get("aspect", generator.MAX_ASPECT.get(t, 2.2))
     if asp < 50:
-        m.Add(10 * w <= int(asp * 10) * h)
-        m.Add(10 * h <= int(asp * 10) * w)
+        when(m.Add(10 * w <= int(asp * 10) * h))
+        when(m.Add(10 * h <= int(asp * 10) * w))
     return {"x": x, "y": y, "w": w, "h": h, "area": area}
 
 
@@ -109,23 +119,72 @@ def _needs(rm, floor_rooms, private=False):
 _LOCK = threading.Lock()  # one solve at a time: CP-SAT models must not be built from parallel threads, and it bounds CPU
 
 
-def solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
-          step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None) -> Optional[Dict[str, Any]]:
-    """Serialised entry point; None when busy for too long (callers fall back to the generator's layouts)."""
-    if not _LOCK.acquire(timeout=2):  # never queue behind another user: fall back to the generator straight away
+class _Outcome:
+    """Why a floor solve stopped: infeasible (proved under this model and placement), search_limit, or error."""
+    def __init__(self, status: str, scope: Dict[str, Any], why: str):
+        self.status, self.scope, self.why = status, scope, why
+
+
+def preflight(brief: Brief, strat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Cheap, justified conflicts in the encoded model, before any search: a required room whose minimum size exceeds
+    its size cap, or required rooms whose minimum areas exceed a floor's buildable area. None when nothing is proved."""
+    W_m, D_m = brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT
+    r = pack.rules(W_m, D_m, brief.road_width_m, brief.city, brief.overrides)
+    env = pack.envelope(W_m, D_m, r)
+    rooms = generator.program(brief, r, strat["floors"], strat["parking"], strat["stilt"])
+    for rm in rooms:
+        cap = generator.MAX_AREA.get(rm["type"]) or CAP.get(rm["type"])
+        need = max(rm["min_area"], rm["min_w"] * max(rm.get("min_d", 0), rm["min_w"]))
+        if rm["prio"] == 1 and cap and need > max(cap, rm["min_area"]) + 1e-6:
+            return {"status": "infeasible", "scope": {"room": rm["id"], "min_m2": round(need, 2), "cap_m2": cap},
+                    "why": f"{rm['id']} needs at least {need:.1f} m² but the model caps it at {cap:g} m²."}
+    plate = env["width_m"] * env["depth_m"]
+    stair = pack.stair_box(r)
+    for f in sorted({rm["floor"] for rm in rooms}):
+        need = sum(stair["width_m"] * stair["length_m"] if rm["type"] == "stair" else generator.LIFT_M ** 2 if rm["type"] == "lift"
+                   else rm["min_area"] for rm in rooms if rm["floor"] == f and rm["prio"] == 1)
+        if need > plate + 1e-6:
+            return {"status": "infeasible", "scope": {"floor": f, "need_m2": round(need, 2), "buildable_m2": round(plate, 2)},
+                    "why": f"Floor {f}'s required rooms need {need:.1f} m² before circulation; the buildable area is {plate:.1f} m²."}
+    return None
+
+
+def solve_ex(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
+             step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None) -> Dict[str, Any]:
+    """The search result with its meaning kept: feasible (with the candidate), infeasible (proved under the encoded
+    constraints, with scope), search_limit (time limit, or only some placements tried), busy, or error."""
+    pre = preflight(brief, strat)
+    if pre:
+        return {**pre, "candidate": None, "strategy": strat}
+    if not _LOCK.acquire(timeout=2):  # never queue behind another user
         log.warning("solver busy; skipped")
-        return None
+        return {"status": "busy", "candidate": None, "scope": {}, "why": "Another search was running.", "strategy": strat}
     try:
         private = brief.bedroom_privacy == "private"
         # then: floor area shared evenly (lower floors otherwise take what the top floor needs);
         # last: no privacy rule (too tight for private passages, or the elders' one)
+        tries = []
         for priv, even in ((private, False), (private, True), (None, True)):
             c = _solve(brief, strat, rng, hint, step_m, resize, priv, even)
-            if c is not None or (even and strat["floors"] == 1):
-                return c
-        return None
+            if isinstance(c, dict):
+                return {"status": "feasible", "candidate": c, "scope": {}, "why": "", "strategy": strat, "attempts": tries}
+            tries.append({"status": c.status, "scope": c.scope, "why": c.why})
+            if even and strat["floors"] == 1:
+                break
+        worst = (next((t for t in tries if t["status"] == "search_limit"), None)
+                 or next((t for t in tries if t["status"] == "error"), None) or tries[-1])
+        return {**worst, "candidate": None, "strategy": strat, "attempts": tries}
+    except Exception as e:  # noqa: BLE001 - reported, never hidden
+        log.warning("solver error", exc_info=True)
+        return {"status": "error", "candidate": None, "scope": {}, "why": f"{type(e).__name__}: {e}", "strategy": strat}
     finally:
         _LOCK.release()
+
+
+def solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
+          step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None) -> Optional[Dict[str, Any]]:
+    """The candidate, or None (callers that only need a layout); solve_ex says why there is none."""
+    return solve_ex(brief, strat, rng, hint, step_m, resize)["candidate"]
 
 
 def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
@@ -165,14 +224,16 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
                 else:
                     x, y = m.NewIntVar(0, W - w, ""), m.NewIntVar(step, D - h, "")  # behind the upper-floor step: it rises through every floor
                 v = {"x": x, "y": y, "w": m.NewConstant(w), "h": m.NewConstant(h), "area": m.NewConstant(w * h)}
-            else:
-                v = _rect(m, W, D, fy0, rm)
+            p_opt = m.NewBoolVar("") if rm["prio"] >= 2 else None  # optional: may be left out; essentials never are
+            if rm["type"] not in ("stair", "lift"):
+                v = _rect(m, W, D, fy0, rm, p_opt)
                 lo_hi = (resize or {}).get(rm["id"])
                 if lo_hi:  # an edit: this room's area must move into [lo, hi] m2
-                    m.Add(v["area"] >= int(lo_hi[0] * S * S))
-                    m.Add(v["area"] <= int(lo_hi[1] * S * S))
+                    for c in (m.Add(v["area"] >= int(lo_hi[0] * S * S)), m.Add(v["area"] <= int(lo_hi[1] * S * S))):
+                        if p_opt is not None:
+                            c.OnlyEnforceIf(p_opt)
             vars_[rm["id"]] = v
-            present[rm["id"]] = m.NewBoolVar("") if rm["prio"] >= 2 else m.NewConstant(1)  # essentials are never dropped
+            present[rm["id"]] = p_opt if p_opt is not None else m.NewConstant(1)
             h0 = hint_pos.get(rm["id"])
             if h0 and rm["type"] not in ("stair", "lift"):  # warm start from the generator's layout
                 for k, val in (("x", h0["x"]), ("y", max(h0["y"] * S, fy0) / S), ("w", h0["w"]), ("h", h0["d"])):
@@ -316,7 +377,16 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
         status = sol.Solve(m)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             log.info("solver: floor %s %s (FSI left %.1f m2, reserve %.1f m2)", f, sol.StatusName(status), cap_left / S / S, reserve / S / S)
-            return None
+            scope = {"floor": f, "privacy": "none" if private is None else "private" if private else "open", "even_split": even,
+                     "stair_fixed": "stair" in core, "rooms": [x["id"] for x in fr], "time_limit_s": TIME_LIMIT_S}
+            if status == cp_model.INFEASIBLE and "stair" in core:  # only this stair position is ruled out, not the site
+                return _Outcome("search_limit", scope, f"No layout for floor {f} with the stair where the floor below put it; "
+                                                       "other stair positions were not tried.")
+            if status == cp_model.INFEASIBLE:
+                return _Outcome("infeasible", scope, f"Floor {f}: these rooms cannot fit together under the current model.")
+            if status == cp_model.MODEL_INVALID:
+                return _Outcome("error", scope, "The solver model was invalid.")
+            return _Outcome("search_limit", scope, f"Floor {f}: no layout found within {TIME_LIMIT_S:g} s.")
         for rm in fr:
             if not sol.Value(present[rm["id"]]):
                 dropped.append(rm["id"])
@@ -393,7 +463,7 @@ def _grow(boxes, rooms, rect, budget=10**9, types=GROWS):
                 if rm["type"] not in types:
                     continue
                 x, y, w, h = boxes[rm["id"]]
-                cap = (generator.MAX_AREA.get(rm["type"]) or CAP.get(rm["type"]) or 60) * S * S * 1.15
+                cap = max(generator.MAX_AREA.get(rm["type"]) or CAP.get(rm["type"]) or 60, rm["min_area"]) * S * S * 1.15
                 others = [boxes[o["id"]] for o in fr if o is not rm]
                 for side in ("l", "r", "t", "b"):
                     room_for = {"l": x - X0, "r": X0 + RW - x - w, "t": y - y0, "b": y0 + RH - y - h}[side]

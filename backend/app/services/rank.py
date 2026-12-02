@@ -58,25 +58,26 @@ def realism(c: Dict[str, Any]) -> float:
     return total / len(floors) if floors else 0.0
 
 
-def brief_fit(brief: Brief, c: Dict[str, Any]) -> Dict[str, float]:
-    rooms = c["layout"]["rooms"]
-    ids = {r["id"] for r in rooms}
-    beds = sum(1 for r in rooms if r["type"].startswith("bedroom") and not r["id"].startswith("rental"))
-    out = {
-        "floors": 1.0 if c["floors"] == brief.floors_wanted else 0.0,
-        "parking": 1.0 if c["strategy"]["parking"] == brief.parking else 0.0,
-        "bedrooms": min(beds / max(brief.bedrooms_needed, 1), 1.0),
-        "study": 1.0 if not brief.wfh_people or "study" in ids else 0.0,
-        "puja": 1.0 if brief.puja == "none" or "puja" in ids else 0.0,
-        "guest": 1.0 if not brief.guest_room or "bedroom_guest" in ids else 0.0,
-        "help": 1.0 if not brief.help_room or "help_room" in ids else 0.0,
-        "elder_ground": 1.0 if not brief.elders or any(r["type"] == "bedroom_elder" and r["floor"] == 0 for r in rooms) else 0.0,
+def brief_fit(brief: Brief, c: Dict[str, Any], req: Dict[str, Any] = None) -> Dict[str, float]:
+    """0..1 per item, from the same requirements check that decides status (services/requirements.py)."""
+    if req is None:
+        from backend.app.services import requirements
+        req = requirements.check(brief, c)
+    items = {i["id"]: i for i in req["requirements"]}
+    met = lambda rid: 1.0 if rid not in items or items[rid]["status"] == "met" else 0.0
+    beds = items.get("household.bedrooms")
+    return {
+        "floors": met("household.storeys"),
+        "parking": met("household.car_count") * met("household.parking"),
+        "bedrooms": min(beds["observed"] / max(beds["requested"], 1), 1.0) if beds else 1.0,
+        "study": met("room.study"), "puja": met("room.puja"), "guest": met("room.guest"), "help": met("room.help"),
+        "elder_ground": met("elder.ground_bedroom_route"),
     }
-    return out
 
 
-def score(brief: Brief, c: Dict[str, Any], prefs: Dict[str, float], tradition_score: float, warnings: int) -> Dict[str, Any]:
-    fit = brief_fit(brief, c)
+def score(brief: Brief, c: Dict[str, Any], prefs: Dict[str, float], tradition_score: float, warnings: int,
+          req: Dict[str, Any] = None) -> Dict[str, Any]:
+    fit = brief_fit(brief, c, req)
     f = features(c)
     fit_score = 2 * fit["bedrooms"] + fit["floors"] + fit["parking"] + 0.5 * fit["study"] + 0.5 * fit["puja"] + 3 * fit["elder_ground"]
     fit_score += 0.4 * fit["guest"] + 0.4 * fit["help"] + (1.0 * f["terrace_share"] if brief.terrace_garden else 0.0)

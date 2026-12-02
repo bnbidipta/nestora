@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Heart, Loader2, RefreshCw } from 'lucide-react';
-import { Option, OptionsResponse, chooseOption, claimHouse, optionsProgress, selectOptions, startOptions, makeVoteLink, ownerVotes } from '@/lib/api';
+import { ApiError, Acceptance, Option, OptionsResponse, chooseOption, claimHouse, optionsProgress, selectOptions, startOptions, makeVoteLink, ownerVotes } from '@/lib/api';
 import { formatINR } from '@/lib/twin';
 import { supabase } from '@/lib/supabase';
 import LoginOptions from '@/components/LoginOptions';
@@ -64,7 +64,7 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
       optionsProgress(houseId).then((p) => setRes((r) => {
         if (!r || p.round !== (r.round ?? 1)) return r;
         const have = new Set(r.options.map((o) => o.id));
-        return { ...r, options: [...r.options, ...p.options.filter((o) => !have.has(o.id))], pending: p.pending };
+        return { ...r, options: [...r.options, ...p.options.filter((o) => !have.has(o.id))], pending: p.pending, search: p.search ?? r.search };
       })).catch(() => {});
     }, 3000);
     return () => clearInterval(id);
@@ -117,17 +117,26 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
     await finish(id);
   };
 
-  const finish = async (id: string) => {
+  // an option that changes something the family asked for: they confirm exactly those changes first
+  const [confirm, setConfirm] = useState<{ id: string; accept: Acceptance; changes: string[] } | null>(null);
+
+  const finish = async (id: string, accept?: Acceptance) => {
     setBusy('choose');
     setError(null);
+    setConfirm(null);
     try {
-      await chooseOption(houseId, id);
+      await chooseOption(houseId, id, accept);
       await claimHouse(houseId);  // saved to the account: no 7-day expiry (after choosing: claiming drops the edit token)
       track('design_chosen', { round: res?.round ?? 1 });
       router.push(`/house/${houseId}?intro=1`);  // open straight into the 3D walk-in
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save your choice.');
       setBusy(null);
+      if (e instanceof ApiError && e.status === 409 && e.detail?.items) {
+        const d = e.detail;
+        setConfirm({ id, changes: d.changes ?? d.items, accept: { brief_revision: d.brief_revision, candidate_id: d.candidate_id, items: d.items } });
+        return;
+      }
+      setError(e instanceof Error ? e.message : 'Could not save your choice.');
       if (new URLSearchParams(window.location.search).has('resume')) router.replace(`/house/${houseId}/options`);
     }
   };
@@ -141,10 +150,12 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
       </div>
     );
   }
-  if (res && res.status === 'infeasible') {
+  if (res && (res.status === 'infeasible' || res.status === 'no_match')) {
     return (
       <section className="mx-auto max-w-2xl rounded-2xl bg-card p-6 text-ink">
-        <h1 className="flex items-center gap-2 text-xl"><AlertTriangle className="h-5 w-5 text-gold-dark" /> This plot can&apos;t fit a compliant house as briefed</h1>
+        <h1 className="flex items-center gap-2 text-xl"><AlertTriangle className="h-5 w-5 text-gold-dark" />
+          {res.status === 'infeasible' ? 'This plot can\u2019t fit the house as briefed under our current model' : 'No layout found for your brief yet'}</h1>
+        {res.search?.status === 'search_limit' && <p className="mt-2 text-sm text-ink/80">The search reached its limit before finding one. That doesn&apos;t prove the plot can&apos;t work; an architect may find a layout we haven&apos;t.</p>}
         <p className="mt-3 text-ink/80">{res.reason}</p>
         <button type="button" onClick={() => router.push('/questionnaire')} className="mt-5 rounded-full bg-terra px-4 py-2 text-sm font-semibold text-white">Change my answers</button>
       </section>
@@ -169,6 +180,7 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
         </button>
       </div>
       {voteMsg && <p role="status" className="mb-4 text-sm text-green">{voteMsg}</p>}
+      <SearchBanner status={res.search?.status ?? res.search_status} why={res.search?.why} pending={pending} />
       {res.exhausted && <p className="mb-4 text-sm text-gold-dark">That&apos;s every distinct layout this plot allows with your brief.</p>}
       {!res.exhausted && !pending && res.options.length < 4 && (
         <p className="mb-4 text-sm text-gold-dark">
@@ -202,6 +214,20 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
           ))}
         </div>
       )}
+      {confirm && (
+        <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-3 sm:items-center"
+          onClick={() => setConfirm(null)}>
+          <div className="w-full max-w-md rounded-3xl bg-card p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h2 id="confirm-title" className="text-xl text-ink">This design changes what you asked for</h2>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink/90">{confirm.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+            <p className="mt-3 text-xs text-muted">Choose it only if these changes are fine for your family. You can also ask for more options or change your answers.</p>
+            <div className="mt-5 flex gap-2">
+              <button type="button" onClick={() => setConfirm(null)} className="flex-1 rounded-full border border-line px-3 py-2 text-sm font-semibold text-ink">Keep looking</button>
+              <button type="button" onClick={() => finish(confirm.id, confirm.accept)} className="flex-1 rounded-full bg-terra px-3 py-2 text-sm font-semibold text-white">Accept these changes</button>
+            </div>
+          </div>
+        </div>
+      )}
       {loginFor && (
         <div role="dialog" aria-modal="true" aria-labelledby="login-title" className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-3 sm:items-center"
           onClick={() => setLoginFor(null)}>
@@ -222,7 +248,7 @@ function OptionCard({ o, n, kept, busy, onKeep, onChoose, comparing, onCompare, 
   const [floor, setFloor] = useState(0);
   const floors = Array.from(new Set(o.preview.map((r) => r.f))).sort();
   const s = o.summary;
-  const misses = Object.entries(o.score.brief_fit).filter(([, v]) => v < 1).map(([k]) => FIT_LABEL[k] ?? k);
+  const misses = o.compromises ?? Object.entries(o.score.brief_fit).filter(([, v]) => v < 1).map(([k]) => FIT_LABEL[k] ?? k);
   return (
     <article className={`rounded-2xl border bg-card p-4 text-ink ${kept ? 'border-rose-400 ring-2 ring-rose-400' : 'border-transparent'}`}>
       <header className="flex items-center justify-between">
@@ -244,6 +270,7 @@ function OptionCard({ o, n, kept, busy, onKeep, onChoose, comparing, onCompare, 
         </div>
       </header>
       {family.length > 0 && <p className="mt-2 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">♥ Family likes it: {family.join(', ')}</p>}
+      {o.meets_brief && <p className="mt-2 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-green">Matches your brief</p>}
       <ExteriorStill o={o} />
       <div className="mt-3 aspect-[4/3] rounded-lg bg-card p-2">
         <PlanThumb rooms={o.preview} floor={floor} envelope={s.envelope_ft} />
@@ -263,7 +290,7 @@ function OptionCard({ o, n, kept, busy, onKeep, onChoose, comparing, onCompare, 
       )}
       {(misses.length > 0 || s.dropped.length > 0) && (
         <p className="mt-2 text-xs text-amber-800">
-          {misses.length > 0 && <>Doesn&apos;t meet: {misses.join(', ')}. </>}
+          {misses.length > 0 && <>{o.requires_acceptance ? 'Changes what you asked for' : 'Doesn\u2019t meet'}: {misses.join('; ')}. </>}
           {s.dropped.length > 0 && <>Left out to fit: {s.dropped.map((d) => d.replace(/_\d+$/, '').replace(/_/g, ' ')).join(', ')}.</>}
         </p>
       )}
@@ -341,5 +368,25 @@ function SwipeDeck({ options, keep, busy, onLike, onChoose, onMore }: {
         <button type="button" onClick={() => next(true)} className="rounded-lg bg-rose-500 py-2 text-sm font-semibold text-white">Like</button>
       </div>
     </div>
+  );
+}
+
+
+/** What the search established, in words a family can act on. */
+function SearchBanner({ status, why, pending }: { status?: string; why?: string; pending: number }) {
+  if (!status || status === 'match') return null;
+  const text: Record<string, string> = {
+    searching: 'Still searching for a layout with everything you asked for…',
+    compromise_only: 'We found layouts for your plot, but each one changes something you asked for. Each card says what.',
+    search_limit: 'The search hit its time limit before finding a layout with everything you asked for. The options here change something; that doesn\u2019t prove an exact match is impossible.',
+    infeasible: 'Under our current layout model, everything you asked for doesn\u2019t fit together on this plot.',
+    busy: 'Our planner was busy, so part of the search was skipped. Try \u201cShow different options\u201d in a moment.',
+    error: 'Part of the search failed. The options shown are still checked.',
+  };
+  if (!text[status] || (status === 'searching' && !pending)) return null;
+  return (
+    <p role="status" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      {text[status]}{why && status === 'infeasible' ? ` ${why}` : ''}
+    </p>
   );
 }

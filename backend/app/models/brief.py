@@ -36,6 +36,11 @@ class Brief(BaseModel):
     elder_couples: Optional[int] = Field(default=None, ge=0, le=3)
     elder_singles: Optional[int] = Field(default=None, ge=0, le=6)
     bedrooms: Optional[int] = Field(default=None, ge=1, le=8)  # the user's own count overrides the suggestion
+    bathrooms: Optional[int] = Field(default=None, ge=1, le=8)  # None: as the program derives them; counted only when reachable
+    # where each input came from (field -> user | default | site); requested items the family set are required
+    sources: Dict[str, Literal["user", "default", "site"]] = Field(default_factory=dict, max_length=80)
+    # the family's own demotions: requirement id (e.g. "room.study") -> required | preferred
+    priorities: Dict[str, Literal["required", "preferred"]] = Field(default_factory=dict, max_length=30)
     kids: int = Field(default=0, ge=0, le=8)
     pets: bool = False
     wfh_people: int = Field(default=0, ge=0, le=8)
@@ -80,6 +85,8 @@ class Brief(BaseModel):
             ok(v) or (isinstance(v, list) and len(v) <= 12 and all(ok(x) for x in v))
             or (isinstance(v, dict) and len(v) <= 12 and all(isinstance(a, str) and len(a) <= 40 and ok(b) for a, b in v.items())))}
         self.room_sizes = {k: min(60.0, max(0.5, float(v))) for k, v in self.room_sizes.items() if len(k) <= 30}
+        self.sources = {k: v for k, v in self.sources.items() if k in type(self).model_fields and k not in ("sources", "priorities")}
+        self.priorities = {k: v for k, v in self.priorities.items() if len(k) <= 40}
         if self.exterior:
             from backend.app.services import look  # lazy: look imports models
             self.exterior = look.valid_overrides(self.exterior)

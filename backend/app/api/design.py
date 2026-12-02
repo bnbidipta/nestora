@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from backend.app.models.brief import Brief
-from backend.app.services import derive, generator, llm, orchestrator, pack, photo, traditions, solver, telemetry
+from backend.app.services import derive, generator, llm, orchestrator, pack, photo, requirements, traditions, solver, telemetry
 from backend.app.api import swipe
 from backend.app.services.access import rate_limit, require_edit
 from backend.app.services.judge import JudgeService
@@ -187,8 +187,12 @@ def save_brief(house_id: str, brief: Brief, _u: Optional[str] = Depends(require_
     twin = _twin(house_id)
     # overrides only come through the professionals' endpoint below, never from the browser's brief
     brief.overrides = (twin.metadata.get("brief") or {}).get("overrides", {})
+    if not brief.sources:  # a client that doesn't say: the fields it sent are the family's own, the rest are defaults
+        brief.sources = {k: "user" for k in brief.model_fields_set if k in Brief.model_fields and k not in ("sources", "priorities")}
     twin.metadata["brief"] = brief.model_dump()
-    twin.metadata.pop("pool", None)
+    twin.metadata["brief_revision"] = twin.metadata.get("brief_revision", 0) + 1  # acceptances bind to a revision
+    for k in ("pool", "search_brief", "accepted_changes", "whatif", "search"):
+        twin.metadata.pop(k, None)
     twin.status = "draft"
     if brief.extracted:  # (consented users only) how much of what the description filled in did they keep?
         final = brief.model_dump()
@@ -240,7 +244,9 @@ def start_options(house_id: str, bg: BackgroundTasks, _u: Optional[str] = Depend
 def options_progress(house_id: str, _u: Optional[str] = Depends(require_edit)):
     """The board polls this while metadata.pending > 0: options shown so far and solver jobs left."""
     md = _twin(house_id).metadata
-    return {"round": md.get("round", 1), "options": md.get("options", []), "pending": md.get("pending", 0)}
+    search = md.get("search") or {}
+    return {"round": md.get("round", 1), "options": md.get("options", []), "pending": md.get("pending", 0),
+            "search_status": search.get("status"), "search": search, "brief_revision_id": md.get("brief_revision", 0)}
 
 
 class SelectIn(BaseModel):
@@ -254,15 +260,24 @@ def select(house_id: str, body: SelectIn, _u: Optional[str] = Depends(require_ed
     return orchestrator.select(house_id, body.keep, body.discard)
 
 
+class AcceptIn(BaseModel):
+    brief_revision: int
+    candidate_id: str = Field(max_length=20)
+    items: List[str] = Field(default_factory=list, max_length=20)
+
+
 class ChooseIn(BaseModel):
     id: str = Field(max_length=20)
+    accept: Optional[AcceptIn] = None  # the family's confirmation of exactly the changes this option makes
 
 
 @router.post("/house/{house_id}/options/choose")
 def choose(house_id: str, body: ChooseIn, _u: Optional[str] = Depends(require_edit)):
     _twin(house_id)
     try:
-        return orchestrator.choose(house_id, body.id)
+        return orchestrator.choose(house_id, body.id, body.accept.model_dump() if body.accept else None)
+    except orchestrator.AcceptanceRequired as e:
+        raise HTTPException(status_code=409, detail=e.detail)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
@@ -403,7 +418,7 @@ def set_exterior(house_id: str, body: ExteriorIn, _u: Optional[str] = Depends(re
         cur.update(said["changes"])
     cur.update(body.choices)
     nb = Brief(**{**brief.model_dump(), "exterior": cur})
-    res = orchestrator.commit_edit(house_id, nb, cand, "Changed the exterior.")
+    res = orchestrator.commit_edit(house_id, nb, cand, "Changed the exterior.", persist_brief=True)
     return {**res, "exterior": nb.exterior, "unsupported": said["unsupported"], "reply": said["reply"]}
 
 
@@ -416,6 +431,7 @@ def exterior_vocab():
 class WhatIfIn(BaseModel):
     change: Literal["study", "guest", "floor", "kitchen"]
     apply: bool = False
+    preview_id: Optional[str] = Field(default=None, max_length=40)
 
 
 WHATIF_NOTE = {"study": "Added a study", "guest": "Added a guest room", "floor": "Added a floor", "kitchen": "Made the kitchen bigger"}
@@ -429,13 +445,11 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
     if not cand:
         raise HTTPException(status_code=409, detail="Choose a design first.")
     brief = orchestrator.brief_of(twin)
-    pending = twin.metadata.get("whatif")
     if body.apply:
-        if not pending or pending["change"] != body.change:
-            raise HTTPException(status_code=409, detail="Preview this change first.")
-        twin.metadata.pop("whatif", None)
-        HouseTwinRepository.save(twin)
-        return orchestrator.commit_edit(house_id, Brief(**pending["brief"]), pending["cand"], f"What if: {WHATIF_NOTE[body.change]}.")
+        try:
+            return orchestrator.commit_whatif(house_id, body.preview_id, body.change, f"What if: {WHATIF_NOTE[body.change]}.")
+        except orchestrator.StalePreview as e:
+            raise HTTPException(status_code=409, detail=str(e))
     upd, strat, resize = {}, dict(cand["strategy"]), None
     if body.change == "study":
         upd["wfh_people"] = brief.wfh_people + 1
@@ -455,20 +469,44 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
             raise HTTPException(status_code=404, detail="No kitchen in this design.")
         a = k["w"] * k["d"]
         resize = {k["id"]: (a * 1.25, a * 1.8)}
-    nb = Brief(**{**brief.model_dump(), **upd})
-    s = solver.solve(nb, strat, random.Random(), hint=cand, step_m=cand["layout"].get("upper_step_m", 0), resize=resize)
-    if s is None:
-        raise HTTPException(status_code=422, detail="That change doesn't fit on this plot with every room still reachable.")
+    nb = Brief(**{**brief.model_dump(), **upd, "sources": {**brief.sources, **{k: "user" for k in upd}}})
+    md = twin.metadata
+    rng = random.Random(f"{md.get('seed', 0)}:{md.get('chosen')}:{body.change}")  # same preview for the same design
+    res = solver.solve_ex(nb, strat, rng, hint=cand, step_m=cand["layout"].get("upper_step_m", 0), resize=resize)
+    s = res["candidate"]
+    if s is None:  # report what the search established; the current design stays
+        why = {"infeasible": "It doesn't fit on this plot under our current layout model",
+               "search_limit": "The search ran out of time before finding a layout",
+               "busy": "Another search was running; try again in a moment",
+               "error": "The search failed"}.get(res["status"], "No layout found")
+        return {"change": body.change, "applied": False, "possible": False, "outcome": res["status"],
+                "why": f"{why}. {res.get('why', '')}".strip(), "scope": res.get("scope", {})}
+    check = requirements.check(nb, s)
+    items = {i["id"]: i for i in check["requirements"]}
+    if body.change == "kitchen":
+        before_k = next((rm["w"] * rm["d"] for rm in cand["layout"]["rooms"] if rm["type"] == "kitchen"), 0)
+        got = any(rm["type"] == "kitchen" and rm["w"] * rm["d"] >= before_k * 1.2 - 1e-6 for rm in s["layout"]["rooms"])
+    else:
+        got = {"study": items.get("room.study", {}).get("status") == "met",
+               "guest": items.get("room.guest", {}).get("status") == "met",
+               "floor": s["floors"] == strat["floors"]}[body.change]
+    if not got or check["route_blocked"]:
+        return {"change": body.change, "applied": False, "possible": False, "outcome": "not_in_result",
+                "why": f"The new layout doesn't contain the {body.change} reachable from the entrance, so nothing changed.",
+                "dropped": s["layout"]["dropped"], "route_blocked": check["route_blocked"]}
     trial = copy.deepcopy(twin)
     derive.apply(trial, nb, s)
     j = JudgeService.validate_house(trial)
     if not j.passed:
         raise HTTPException(status_code=422, detail="That change breaks a rule: " + j.failures[0]["message"])
-    twin.metadata["whatif"] = {"change": body.change, "brief": nb.model_dump(), "cand": s}
+    pid = f"w{random.randrange(16**8):08x}"
+    twin.metadata["whatif"] = {"id": pid, "change": body.change, "brief": nb.model_dump(), "cand": s,
+                               "base": {"chosen": md.get("chosen"), "brief_revision": md.get("brief_revision", 0)}}
     HouseTwinRepository.save(twin)
     tier = trial.metadata["boq"]["tiers"][nb.tier]
     before = twin.metadata["boq"]["tiers"][brief.tier]
-    return {"change": body.change, "note": WHATIF_NOTE[body.change], "preview": orchestrator._preview(s), "envelope_ft": [
+    return {"change": body.change, "preview_id": pid, "possible": True, "applied": False,
+            "requirements": check["requirements"], "note": WHATIF_NOTE[body.change], "preview": orchestrator._preview(s), "envelope_ft": [
         trial.metadata["envelope_width_ft"], trial.metadata["envelope_depth_ft"]], "dropped": s["layout"]["dropped"],
         "cost_inr": {k: tier[k]["total"] for k in ("low", "expected", "high")},
         "cost_before_inr": {k: before[k]["total"] for k in ("low", "expected", "high")},
@@ -501,6 +539,14 @@ def export_dxf(house_id: str):
         rect("PLOT", ox, 0, pw, pd)
         rect("SETBACK", ox + sx, sy, md.get("envelope_width_ft", 0) * FT, md.get("envelope_depth_ft", 0) * FT)
         text("LABELS", ox, -1.2, 0.5, f"FLOOR {fl.floor_no}  (concept, not for construction)")
+        if i == 0:
+            req = md.get("requirements") or {}
+            unmet = req.get("unmet_required") or []
+            text("LABELS", ox, -1.9, 0.3, f"STATUS {twin.status.upper()} - BRIEF REV {md.get('brief_revision', 0)}")
+            if unmet:
+                text("LABELS", ox, -2.4, 0.25, ("ACCEPTED CHANGES: " if req.get("accepted") else "UNMET: ") + ", ".join(unmet))
+            if req.get("route_blocked"):
+                text("LABELS", ox, -2.9, 0.25, "NOT REACHABLE: " + ", ".join(req["route_blocked"]))
         for r in fl.rooms:
             x, y, w, d = ox + sx + r.x * FT, sy + r.y * FT, r.length_ft * FT, r.width_ft * FT
             rect(f"ROOMS_F{fl.floor_no}", x, y, w, d)
