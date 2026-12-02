@@ -57,3 +57,6 @@ backend/app/data/storage/houses/
 
 # MLflow run store (scripts/log_runs.py)
 data/mlruns/
+
+# benchmark replay output (backend/eval/handoff_bench.py)
+backend/eval/handoff_bench_last.json
