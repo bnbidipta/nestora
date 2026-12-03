@@ -227,6 +227,8 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
     geo = geometry.build(brief, cand, revision=twin.metadata.get("design_revision", 0))
     twin.floors = build_floors(brief, cand, geo)
     twin.structure = build_structure(brief, cand)
+    if (twin.metadata.get("chosen_candidate") or {}).get("id") != cand.get("id"):
+        twin.structural_design = {}  # the frame designed for another layout says nothing about this one
     twin.geometry = geo
     twin.mep = build_mep(twin, brief)
     boq = build_boq(twin, brief, cand)
