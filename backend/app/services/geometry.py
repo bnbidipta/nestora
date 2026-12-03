@@ -7,14 +7,15 @@ long enough to hold it separates the two spaces, and a window only where an outs
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.app.models.twin import Geometry, Opening, SiteFacts, Space, Stair, StairFlight, Wall
+from backend.app.models.twin import Feature, Geometry, Opening, SiteFacts, Space, Stair, StairFlight, Wall
 from backend.app.services import generator, pack
 
 FT = pack.FT
 EPS = 1e-3
 CIRC = ("passage", "lounge", "living", "dining", "entrance")
 OPEN = ("porch", "balcony")
-NO_WINDOW = ("stair", "lift", "store", "porch", "balcony", "passage", "puja")
+NO_WINDOW = ("stair", "lift", "store", "porch", "balcony", "passage", "puja", "courtyard", "void", "terrace")
+TERRACE_MIN = 1.2  # m: narrower than this a roof strip is a ledge, not a terrace
 WET = ("toilet", "utility", "laundry")
 DOOR_H, WIN_H, WIN_SILL = 2.1, 1.2, 0.9
 VENT_W, VENT_H, VENT_SILL = 0.6, 0.6, 1.8
@@ -71,8 +72,11 @@ def site(brief, r: Dict[str, Any]) -> SiteFacts:
         assumptions=assumptions)
 
 
-def _walls(f: int, rooms: List[Dict[str, Any]], env: Dict[str, float], s: SiteFacts, r: Dict[str, Any]) -> List[Wall]:
-    """Each room edge split where neighbours change; one wall per run with the same space on each side."""
+def _walls(f: int, rooms: List[Dict[str, Any]], env: Dict[str, float], s: SiteFacts, r: Dict[str, Any],
+           outdoor=frozenset(), voids=frozenset()) -> List[Wall]:
+    """Each room edge split where neighbours change; one wall per run with the same space on each side.
+    outdoor: open-to-sky spaces (a courtyard and the voids above it) that a wall faces like the outside;
+    voids: indoor double-height voids, whose edges are guarded openings, not walls."""
     lines: Dict[Tuple[bool, float], List[Tuple[float, float, str, int]]] = {}
     for rm in rooms:
         x0, y0, x1, y1 = rm["x"], rm["y"], rm["x"] + rm["w"], rm["y"] + rm["d"]
@@ -123,7 +127,19 @@ def _walls(f: int, rooms: List[Dict[str, Any]], env: Dict[str, float], s: SiteFa
                 kind = "open" if "porch" in kinds else "parapet"
             elif not outside and kinds <= set(OPEN):
                 kind = "open"
-            th = 0.0 if kind == "open" else r["wall_ext_m"] if outside else r["wall_int_m"]
+            court = next((x for x in (lo, hi) if x in outdoor), None)
+            if court and not outside:
+                other = hi if lo == court else lo
+                if other in outdoor:
+                    kind = "open"
+                else:  # an outside wall onto the courtyard: light and air across it
+                    cr = by_id[court]
+                    kind, faces, open_m, open_to, outside = "wall", "court", round(min(cr["w"], cr["d"]), 3), court, True
+            elif outside and (lo in outdoor or hi in outdoor):
+                kind = "open"  # the courtyard's own edge on the building line
+            if not outside and any(x in voids for x in (lo, hi)) and {x["type"] for x in inner} & set(CIRC + ("stair",)):
+                kind = "parapet"  # a guarded edge where a passage or lounge stops at the void (rooms keep a wall)
+            th = 0.0 if kind in ("open", "parapet") else r["wall_ext_m"] if outside else r["wall_int_m"]
             a, b = (p, q)
             out.append(Wall(id=f"w{f}_{len(out)}", floor=f, x0=a if horiz else c, y0=c if horiz else a, x1=b if horiz else c,
                             y1=c if horiz else b, thickness_m=th, sides=[lo, hi], kind=kind, faces=faces, open_m=open_m, open_to=open_to))
@@ -204,9 +220,12 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
     walls: List[Wall] = []
     ops: List[Opening] = []
     by_id = {rm["id"]: rm for rm in rooms}
+    mode = (cand["layout"].get("concept") or {}).get("mode")
+    outdoor = frozenset(rm["id"] for rm in rooms if rm["type"] == "courtyard" or (rm["type"] == "void" and mode == "courtyard"))
+    voids = frozenset(rm["id"] for rm in rooms if rm["type"] == "void" and rm["id"] not in outdoor)
     for f in floors:
         fr = [rm for rm in rooms if rm["floor"] == f]
-        fw = _walls(f, fr, env, s, r)
+        fw = _walls(f, fr, env, s, r, outdoor, voids)
         walls += fw
         pair: Dict[str, Dict[str, List[Wall]]] = {rm["id"]: {} for rm in fr}  # room -> neighbour -> shared walls
         for w in fw:
@@ -251,8 +270,11 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
                     break
         for porch in (rm for rm in fr if rm["type"] == "porch"):
             for o in sorted(pair.get(porch["id"], {})):
-                if by_id[o]["type"] in CIRC + ("stair",) and frozenset((o, porch["id"])) not in linked:
-                    add("door", longest(porch["id"], o), entry_leaf, o, porch["id"], swing=o, threshold=12)
+                fits = _length(longest(porch["id"], o)) >= entry_leaf + 2 * CORNER
+                if by_id[o]["type"] in CIRC + ("stair",) and frozenset((o, porch["id"])) not in linked and (fits or o not in _linked_to_street(ops, f)):
+                    leaf = entry_leaf if fits else max(r["door_habitable_mm"] / 1000, door_mm(by_id[o], brief, r, by_id[o]["floor"]) / 1000
+                                                       if by_id[o]["type"] not in ("entrance", "living") else 0)
+                    add("door", longest(porch["id"], o), leaf, o, porch["id"], swing=o, threshold=12)  # a side door
         # circulation already linked to the street (or, upstairs, to the stair): doors should open onto it
         connected, todo = set(), [x["id"] for x in fr if x["type"] == "stair"] + [o.connects[0] for o in ops
                                                                                  if o.floor == f and None in o.connects]
@@ -265,13 +287,22 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
             todo += [y for o in ops if o.floor == f and o.kind == "archway" and x in o.connects for y in o.connects if y]
         # every other room: one door, to the room the solver said it opens onto when a wall allows, else by type
         for rm in sorted(fr, key=lambda x: x["id"]):
-            if rm["type"] in CIRC + ("stair", "lift", "porch"):
+            if rm["type"] in CIRC + ("stair", "lift", "porch", "void"):
+                continue
+            if rm["type"] == "courtyard":  # a glazed door from the living or dining room
+                nb = [o for o in pair[rm["id"]] if by_id[o]["type"] in ("living", "dining", "lounge", "passage")]
+                if nb:
+                    o = max(nb, key=lambda o: _length(longest(rm["id"], o)))
+                    add("door", longest(rm["id"], o), 1.2, o, rm["id"], swing=o, threshold=12)
                 continue
             nb = {o: ws for o, ws in pair[rm["id"]].items() if by_id[o]["type"] not in ("porch", "stair", "lift")}
             hint = rm.get("opens_to")
             leaf = door_mm(rm, brief, r, entry_floor) / 1000
             tgt = hint if hint in nb and max(_length(w) for w in nb[hint]) >= leaf + 2 * CORNER else _door_target(rm, nb, by_id, connected, leaf)
             if tgt is None:
+                continue
+            if rm["type"] == "kitchen" and getattr(brief, "kitchen", "closed") == "open" and by_id[tgt]["type"] in ("living", "dining"):
+                add("archway", longest(rm["id"], tgt), 1.5, rm["id"], tgt, hint=tgt == hint, centre=True)  # an open kitchen
                 continue
             swing = rm["id"] if rm["type"] not in ("toilet", "balcony") else (tgt if rm["type"] == "toilet" and "elder" in rm["id"] else rm["id"])
             add("door", longest(rm["id"], tgt), leaf, rm["id"], tgt, swing=swing, hint=tgt == hint,
@@ -280,7 +311,7 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
         for rm in fr:
             if rm["type"] in NO_WINDOW:
                 continue
-            outer = sorted((w for w in fw if w.kind == "wall" and rm["id"] in w.sides and None in w.sides),
+            outer = sorted((w for w in fw if w.kind == "wall" and rm["id"] in w.sides and (None in w.sides or w.faces == "court")),
                            key=lambda w: (w.faces in s.frontage or w.open_to == "boundary" or w.open_m >= r["court_min_m"], _length(w)),
                            reverse=True)
             if hab(rm):
@@ -288,18 +319,106 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
                 for w in outer:
                     if need <= EPS:
                         break
-                    pl = _place(w, need / WIN_H, ops, centre=True)
+                    pl = _place(w, max(need / WIN_H, 0.6), ops, centre=True)  # never under the smallest window
                     if pl:
                         ops.append(Opening(id=f"o{len(ops)}", kind="window", floor=f, wall=w.id, offset_m=pl[0], width_m=pl[1],
                                            height_m=WIN_H, sill_m=WIN_SILL, clear_width_m=pl[1], connects=[rm["id"], None]))
                         need -= pl[1] * WIN_H
-            elif rm["type"] in WET and outer:
+                for w in (w for w in outer if w.faces == "court" and not any(o.wall == w.id for o in ops)):
+                    pl = _place(w, 0.9, ops, centre=True)  # every room beside the courtyard looks into it
+                    if pl:
+                        ops.append(Opening(id=f"o{len(ops)}", kind="window", floor=f, wall=w.id, offset_m=pl[0], width_m=pl[1],
+                                           height_m=WIN_H, sill_m=WIN_SILL, clear_width_m=pl[1], connects=[rm["id"], None]))
+            elif rm["type"] in WET and outer and (outer[0].faces in s.frontage or outer[0].open_to == "boundary"
+                                                  or outer[0].open_m >= r["court_min_m"]):  # never into a slot between walls
                 pl = _place(outer[0], VENT_W, ops, centre=True)
                 if pl:
                     ops.append(Opening(id=f"o{len(ops)}", kind="vent", floor=f, wall=outer[0].id, offset_m=pl[0], width_m=pl[1],
                                        height_m=VENT_H, sill_m=VENT_SILL, clear_width_m=pl[1], connects=[rm["id"], None]))
-    return Geometry(revision=revision, rules_version=r.get("rules_version", ""), site=s, spaces=spaces, walls=walls, openings=ops,
-                    stairs=stairs(rooms, r, structural))
+    terraces(rooms, floors, spaces, walls, ops, s)
+    geo = Geometry(revision=revision, rules_version=r.get("rules_version", ""), site=s, spaces=spaces, walls=walls, openings=ops,
+                   stairs=stairs(rooms, r, structural), concept=(cand["layout"].get("concept") or {}).get("id"))
+    geo.features = features(geo, rooms, outdoor, voids)
+    return geo
+
+
+def _linked_to_street(ops: List[Opening], f: int) -> set:
+    """Spaces on floor f already joined to the street by a front door and archways."""
+    seen, todo = set(), [o.connects[0] for o in ops if o.floor == f and o.connects[1] is None]
+    while todo:
+        x = todo.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        todo += [y for o in ops if o.floor == f and o.kind == "archway" and x in o.connects for y in o.connects if y]
+    return seen
+
+
+def _bbox(rs):
+    return (min(x["x"] for x in rs), min(x["y"] for x in rs), max(x["x"] + x["w"] for x in rs), max(x["y"] + x["d"] for x in rs))
+
+
+def terraces(rooms, floors, spaces, walls, ops, s: SiteFacts) -> None:
+    """Roof of a floor that the floor above leaves open, as a space: the biggest strip at least TERRACE_MIN deep, with a
+    door from the room behind it (a lounge or passage first). A strip nobody can step onto stays a roof, not a terrace."""
+    pref = ("lounge", "passage", "living", "dining", "study", "bedroom_master", "bedroom")
+    for f in floors[1:]:
+        lo, up = [x for x in rooms if x["floor"] == f - 1], [x for x in rooms if x["floor"] == f]
+        if not lo or not up:
+            continue
+        (lx0, ly0, lx1, ly1), (ux0, uy0, ux1, uy1) = _bbox(lo), _bbox(up)
+        strips = [("front", lx0, ly0, lx1, uy0), ("rear", lx0, uy1, lx1, ly1), ("left", lx0, uy0, ux0, uy1), ("right", ux1, uy0, lx1, uy1)]
+        strips = [(side, x0, y0, x1 - x0, y1 - y0) for side, x0, y0, x1, y1 in strips if min(x1 - x0, y1 - y0) >= TERRACE_MIN - EPS]
+        if not strips:
+            continue
+        side, x, y, w, d = max(strips, key=lambda t: t[3] * t[4])
+        tid = f"terrace_{f}"
+        spaces.append(Space(id=tid, type="terrace", floor=f, x=round(x, 3), y=round(y, 3), w=round(w, 3), d=round(d, 3),
+                            level_m=next(sp.level_m for sp in spaces if sp.floor == f)))
+        on = [wl for wl in walls if wl.floor == f and wl.faces == side and wl.kind == "wall"
+              and next(i for i in wl.sides if i) in {x["id"] for x in up}]
+        on.sort(key=lambda wl: (next((k for k, t in enumerate(pref) if t == next(sp.type for sp in spaces if sp.id == next(i for i in wl.sides if i))), 99),
+                                -_length(wl)))
+        for wl in on:
+            room = next(i for i in wl.sides if i)
+            pl = _place(wl, 0.9, ops)
+            if pl and pl[1] >= 0.9 - EPS:  # a full door or none: a squeezed door would fail its width
+                ops.append(Opening(id=f"o{len(ops)}", kind="door", floor=f, wall=wl.id, offset_m=pl[0], width_m=pl[1], height_m=DOOR_H,
+                                   clear_width_m=round(pl[1] - FRAME, 3), connects=[room, tid], swing_into=room, threshold_mm=12))
+                break
+
+
+def features(geo: Geometry, rooms, outdoor, voids) -> List[Feature]:
+    out = []
+    walls = {w.id: w for w in geo.walls}
+
+    def facing(ids):
+        ops = [o for o in geo.openings if walls.get(o.wall) and (set(walls[o.wall].sides) & ids)]
+        access = sorted({x for o in ops if o.kind == "door" for x in o.connects if x and x not in ids})
+        sees = sorted({next(i for i in walls[o.wall].sides if i and i not in ids) for o in ops if o.kind in ("window", "vent")
+                       if any(i and i not in ids for i in walls[o.wall].sides)}
+                      | {x for w in geo.walls if w.kind == "parapet" and set(w.sides) & ids for x in w.sides if x and x not in ids})
+        return [o.id for o in ops], access, sees
+    court = next((x for x in rooms if x["type"] == "courtyard"), None)
+    if court:
+        ids = {court["id"]} | set(outdoor)
+        o, a, se = facing(ids)
+        out.append(Feature(id=court["id"], kind="courtyard", floors=sorted({x["floor"] for x in rooms if x["id"] in ids}),
+                           x=court["x"], y=court["y"], w=court["w"], d=court["d"], area_m2=round(court["w"] * court["d"], 2),
+                           open_to_sky=True, openings=o, access=a, sees=se))
+    for v in (x for x in rooms if x["id"] in voids):
+        below = next((x["id"] for x in rooms if x["floor"] == v["floor"] - 1 and x["x"] <= v["x"] + EPS and x["y"] <= v["y"] + EPS
+                      and x["x"] + x["w"] >= v["x"] + v["w"] - EPS and x["y"] + x["d"] >= v["y"] + v["d"] - EPS), None)
+        o, a, se = facing({v["id"]})
+        out.append(Feature(id=v["id"], kind="void", floors=[v["floor"] - 1, v["floor"]], x=v["x"], y=v["y"], w=v["w"], d=v["d"],
+                           area_m2=round(v["w"] * v["d"], 2), open_to_sky=False, openings=o, access=a,
+                           sees=sorted(set(se) | ({below} if below else set()))))
+    for t in (sp for sp in geo.spaces if sp.type == "terrace"):
+        doors = [o for o in geo.openings if t.id in o.connects]
+        out.append(Feature(id=t.id, kind="terrace", floors=[t.floor], x=t.x, y=t.y, w=t.w, d=t.d, area_m2=round(t.w * t.d, 2),
+                           open_to_sky=True, openings=[o.id for o in doors],
+                           access=sorted({x for o in doors for x in o.connects if x and x != t.id})))
+    return out
 
 
 def stairs(rooms: List[Dict[str, Any]], r: Dict[str, Any], structural: Optional[Dict[str, Any]] = None) -> List[Stair]:
@@ -398,4 +517,4 @@ def reach(geo: Geometry, start: str = "street", blocked=lambda sp: False, edge_o
 
 def unreached(geo: Geometry) -> List[str]:
     got = reach(geo)
-    return [sp.id for sp in geo.spaces if sp.id not in got and sp.type != "utility"]
+    return [sp.id for sp in geo.spaces if sp.id not in got and sp.type not in ("utility", "void", "terrace")]

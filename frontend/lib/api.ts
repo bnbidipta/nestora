@@ -308,3 +308,24 @@ export async function claimHouse(houseId: string): Promise<void> {
 
 /** True if this browser created the house or the user may own it (used to show edit actions). */
 export const canEditLocally = (houseId: string) => readToken(houseId) !== null;
+
+/** Two architecturally different homes for the same brief (backend/app/services/compare.py, HANDOFF PR 4). */
+export interface SectionData {
+  cut_x_m: number; through: string | null; floor_height_m: number; levels: Record<string, number>;
+  lines: [number, number, number, number, string][]; sun: { season: string; altitude_deg: number; from: string }[];
+  notes: string[]; extent: { y0: number; y1: number; z1: number };
+}
+export interface TwoHomesOption extends Partial<Option> {
+  concept: string; available: boolean; eligible?: boolean; meets_brief?: boolean; mode?: string; title?: string; serves?: string; trade_off?: string;
+  outcome?: string; why?: string; section?: SectionData; features?: { id: string; kind: string; area_m2: number; access: string[]; sees: string[] }[];
+}
+export interface TwoHomes {
+  status: 'none' | 'running' | 'done' | 'failed'; why?: string; options?: TwoHomesOption[]; same_program?: boolean;
+  difference?: { door_connections_shared: number; only_first: string[]; only_second: string[]; mirror_or_same: boolean; materially_different: boolean } | null;
+  verdicts: { candidate_id: string; concept: string; by: string; text: string; spaces: string[]; at: number }[];
+}
+export const startTwoHomes = (houseId: string) => call<TwoHomes>(`/api/v1/house/${houseId}/compare`, { method: 'POST' }, houseId);
+export const getTwoHomes = (houseId: string) => call<TwoHomes>(`/api/v1/house/${houseId}/compare`, {}, houseId);
+export const addVerdict = (houseId: string, candId: string, text: string, spaces: string[], by: 'family' | 'architect' = 'family') =>
+  call(`/api/v1/house/${houseId}/compare/${candId}/verdict`, { method: 'POST', body: JSON.stringify({ text, spaces, by }) }, houseId);
+export const twoHomesDxfUrl = (houseId: string, candId: string) => `${API_BASE}/api/v1/house/${houseId}/compare/${candId}/dxf`;

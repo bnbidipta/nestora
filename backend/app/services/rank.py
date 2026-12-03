@@ -13,17 +13,20 @@ from backend.app.models.brief import Brief
 from backend.app.services import critic, generator
 
 FEATURES = ("living_share", "bedroom_size", "outside_wall_share", "open_plan", "kitchen_front", "bedrooms_front",
-            "stair_left", "proportion", "terrace_share", "storeys")
+            "stair_left", "proportion", "terrace_share", "storeys", "living_dining_open", "outdoor_room", "daylight")
 LR = 0.6
 
 
-def features(c: Dict[str, Any]) -> Dict[str, float]:
+def features(c: Dict[str, Any], geo=None, results=None) -> Dict[str, float]:
+    """Layout features for preference learning. With the geometry (doors, spaces) and rule results: open plan means a real
+    archway from the kitchen into the living or dining room, the terrace is an accessible roof space, and daylight is the
+    share of habitable rooms whose windows pass the exposure check (HANDOFF PR 4), not room-type proxies."""
     rooms = c["layout"]["rooms"]
     area = sum(r["w"] * r["d"] for r in rooms) or 1.0
     beds = [r for r in rooms if r["type"].startswith("bedroom")]
     asp = [1 - min(abs(math.log(max(r["w"], r["d"]) / min(r["w"], r["d"]))) / math.log(3), 1) for r in rooms if r["type"] not in ("passage", "utility", "stair")]
     cap = c["envelope"]["area_m2"] * c["floors"]
-    return {
+    out = {
         "living_share": sum(r["w"] * r["d"] for r in rooms if r["type"] in ("living", "lounge", "dining")) / area,
         "bedroom_size": (sum(r["w"] * r["d"] for r in beds) / len(beds) / 20) if beds else 0.0,
         "outside_wall_share": sum(1 for r in rooms if r["exterior"]) / len(rooms),
@@ -34,7 +37,21 @@ def features(c: Dict[str, Any]) -> Dict[str, float]:
         "proportion": sum(asp) / len(asp) if asp else 0.0,
         "terrace_share": max(0.0, 1 - generator.built_up_m2(c["layout"]) / cap) if cap else 0.0,
         "storeys": c["floors"] / 3,
+        "living_dining_open": 0.0, "outdoor_room": 0.0, "daylight": 0.0,
     }
+    if geo is None:
+        return out
+    types = {sp.id: sp.type for sp in geo.spaces}
+    arch = [{types.get(x) for x in o.connects if x} for o in geo.openings if o.kind == "archway"]
+    out["open_plan"] = 1.0 if any("kitchen" in t and t & {"living", "dining"} for t in arch) else 0.0
+    out["living_dining_open"] = 1.0 if any({"living", "dining"} <= t for t in arch) or "dining" not in types.values() else 0.0
+    out["terrace_share"] = sum(f.area_m2 for f in geo.features if f.kind == "terrace" and f.access) / max(c["envelope"]["area_m2"], 1)
+    out["outdoor_room"] = 1.0 if any(f.kind in ("courtyard", "void") for f in geo.features) else 0.0
+    if results:
+        habs = {r.element.split()[-1] for r in results if r.rule == "vent.area"}
+        lit = {r.element.split()[-1] for r in results if r.rule == "vent.exposure" and r.status == "pass"}
+        out["daylight"] = len(habs & lit) / len(habs) if habs else 0.0
+    return out
 
 
 @cache
@@ -76,11 +93,15 @@ def brief_fit(brief: Brief, c: Dict[str, Any], req: Dict[str, Any] = None) -> Di
 
 
 def score(brief: Brief, c: Dict[str, Any], prefs: Dict[str, float], tradition_score: float, warnings: int,
-          req: Dict[str, Any] = None) -> Dict[str, Any]:
+          req: Dict[str, Any] = None, geo=None, results=None) -> Dict[str, Any]:
+    """Lifestyle and taste terms rank only among options that already passed the hard checks (orchestrator._rank)."""
     fit = brief_fit(brief, c, req)
-    f = features(c)
+    f = features(c, geo, results)
     fit_score = 2 * fit["bedrooms"] + fit["floors"] + fit["parking"] + 0.5 * fit["study"] + 0.5 * fit["puja"] + 3 * fit["elder_ground"]
     fit_score += 0.4 * fit["guest"] + 0.4 * fit["help"] + (1.0 * f["terrace_share"] if brief.terrace_garden else 0.0)
+    if geo is not None:  # the kitchen the family asked for: closed means a door, open means an archway
+        fit_score -= 1.0 if (brief.kitchen == "closed") == bool(f["open_plan"]) else 0.0
+        fit_score += 0.5 * f["daylight"]
     learned = sum(prefs.get(k, 0.0) * f[k] for k in FEATURES)
     real = realism(c)
     total = fit_score + 1.5 * f["proportion"] + 2.0 * real + 1.5 * tradition_score + learned - 0.15 * warnings - 0.2 * len(c["layout"]["dropped"])

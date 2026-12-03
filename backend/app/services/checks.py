@@ -93,7 +93,8 @@ def evaluate(geo: Geometry, r: Dict[str, Any], brief, built_m2: Optional[float] 
             continue
         a, b = o.connects
         types = {sp[x].type for x in (a, b) if x}
-        need = r["door_main_mm"] if b is None or a is None or "porch" in types else r["door_toilet_mm"] if "toilet" in types else r["door_habitable_mm"]
+        # the front door is the main door; a side door from the car porch is an ordinary door
+        need = r["door_main_mm"] if b is None or a is None else r["door_toilet_mm"] if "toilet" in types else r["door_habitable_mm"]
         add("door.width", f"{o.id} {a}–{b or 'outside'}", "pass" if o.width_m * 1000 >= need - 1 else "fail", round(o.width_m * 1000),
             need, "mm", src.get("doors", ""), True, "" if o.width_m * 1000 >= need - 1 else "The shared wall is too short for the door.")
 
@@ -183,6 +184,32 @@ def evaluate(geo: Geometry, r: Dict[str, Any], brief, built_m2: Optional[float] 
                 why = f"{w.open_m} m to the {w.faces} boundary; beyond it: {cond}."
             add("vent.exposure", f"{o.id} {s.id}", st, w.open_m, r["court_min_m"] if w.open_to != "boundary" else site.setbacks_m.get(w.faces),
                 "m", src.get("court", ""), st != "unknown" and (w.open_to != "boundary" or site.surveyed or w.faces in site.frontage), why)
+
+    # ---- concept spaces: courtyard, void, terrace (PR 4) -------------------------------------------------------
+    for ft in geo.features:
+        if ft.kind == "courtyard":
+            side = min(ft.w, ft.d)
+            add("court.size", ft.id, "pass" if side >= r["court_min_m"] - TOL else "fail", round(side, 2), r["court_min_m"], "m",
+                src.get("court", ""), True, f"{ft.area_m2} m², open to the sky through {len(ft.floors)} floor(s).")
+            add("court.access", ft.id, "pass" if ft.access else "fail", ft.access, "a door from a living space", evidence=True,
+                reason="" if ft.access else "No door onto the courtyard: it is only a light well.")
+            add("court.drainage", ft.id, "unknown", None, "floor fall to a drain and the storm line", evidence=False,
+                reason="Courtyard drainage is not modelled.")
+        elif ft.kind == "void":
+            add("void.guard", ft.id, "unknown", None, "a guard at least 1.0 m high on every open edge", evidence=False,
+                reason="The open edges are drawn as guarded; the guard's height and strength are not modelled.")
+            add("void.fire", ft.id, "unknown", None, "smoke and fire separation between the floors it joins", evidence=False,
+                reason=f"The void joins floors {ft.floors}; fire separation is not modelled.")
+        elif ft.kind == "terrace":
+            side = min(ft.w, ft.d)
+            ok = side >= G.TERRACE_MIN - TOL and ft.area_m2 >= 3.0
+            add("terrace.usable", ft.id, "pass" if ok else "fail", {"depth_m": round(side, 2), "area_m2": ft.area_m2},
+                {"depth_m": G.TERRACE_MIN, "area_m2": 3.0}, evidence=True)
+            add("terrace.access", ft.id, "pass" if ft.access else "fail", ft.access, "a door from the floor beside it", evidence=True,
+                reason="" if ft.access else "No room on that floor faces it with space for a door: a roof, not a terrace.")
+            for rule, need in (("terrace.guard", "a parapet or railing at least 1.0 m high"), ("terrace.drainage", "fall to outlets"),
+                               ("terrace.structure", "the slab designed for an accessible roof")):
+                add(rule, ft.id, "unknown", None, need, evidence=False, reason="Not part of the checked geometry yet.")
 
     # ---- stairs ---------------------------------------------------------------------------------------------
     for st in geo.stairs:

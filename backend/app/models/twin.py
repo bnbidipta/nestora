@@ -237,6 +237,23 @@ class Stair(BaseModel):
     headroom_note: str = ""
 
 
+class Feature(BaseModel):
+    """A spatial idea the design is organised around (PR 4): what it is, which floors it crosses, which openings face it,
+    who can enter it and who can see into it."""
+    id: str
+    kind: Literal["courtyard", "void", "terrace"]
+    floors: List[int]
+    x: float
+    y: float
+    w: float
+    d: float
+    area_m2: float
+    open_to_sky: bool
+    openings: List[str] = Field(default_factory=list)
+    access: List[str] = Field(default_factory=list, description="spaces with a door onto it")
+    sees: List[str] = Field(default_factory=list, description="spaces with a window or open edge onto it")
+
+
 class Geometry(BaseModel):
     revision: int = 0
     rules_version: str = ""
@@ -245,6 +262,8 @@ class Geometry(BaseModel):
     walls: List[Wall] = Field(default_factory=list)
     openings: List[Opening] = Field(default_factory=list)
     stairs: List[Stair] = Field(default_factory=list)
+    features: List[Feature] = Field(default_factory=list)
+    concept: Optional[str] = None
 
 
 class RuleResult(BaseModel):
