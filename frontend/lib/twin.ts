@@ -132,8 +132,24 @@ export interface HouseTwin {
   style: StyleInfo;
   boq: BOQ;
   swipe_history: any[];
+  geometry?: Geometry | null;
+  checks?: RuleResult[];
   metadata: Record<string, any>;
 }
+
+/** Explicit geometry (backend/app/models/twin.py, PR 3). Metres, envelope frame: x from the left setback line, y from the front. */
+export interface GWall { id: string; floor: number; x0: number; y0: number; x1: number; y1: number; thickness_m: number;
+  sides: (string | null)[]; kind: 'wall' | 'parapet' | 'open'; faces?: string | null; open_m?: number | null; open_to?: string | null }
+export interface GOpening { id: string; kind: 'door' | 'archway' | 'window' | 'vent'; floor: number; wall: string; offset_m: number;
+  width_m: number; height_m: number; sill_m: number; clear_width_m: number; connects: (string | null)[]; swing_into?: string | null }
+export interface Geometry {
+  revision: number; rules_version: string;
+  site: { plot_m: number[]; setbacks_m: Record<string, number>; frontage: string[]; corner?: string | null; surveyed: boolean;
+    neighbours: Record<string, string>; levels_m: Record<string, number>; assumptions: string[] };
+  walls: GWall[]; openings: GOpening[]; stairs: any[]; spaces: any[];
+}
+export interface RuleResult { rule: string; element: string; status: 'pass' | 'fail' | 'unknown' | 'not_applicable';
+  measured?: unknown; required?: unknown; unit: string; source: string; evidence: boolean; reason: string }
 
 export interface JudgeIssue {
   rule_id: string;
@@ -154,6 +170,7 @@ export const JUDGE_CATEGORIES: { prefix: string; title: string }[] = [
   { prefix: 'C_', title: 'Structure (columns, beams, safety factor)' },
   { prefix: 'D_', title: 'Plumbing & electrical (slopes, separation, pump)' },
   { prefix: 'E_', title: 'Ergonomics (circulation, kitchen work triangle)' },
+  { prefix: 'G_', title: 'Measured on doors, windows and stairs' },
 ];
 
 export function getJudge(twin: HouseTwin): JudgeSummary | null {

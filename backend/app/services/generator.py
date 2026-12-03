@@ -459,7 +459,7 @@ def strategies(brief: Brief, r: Dict[str, Any]) -> List[Dict[str, Any]]:
 def make_candidate(brief: Brief, rng: random.Random, strategy: Dict[str, Any], arrangement: Dict[str, Any],
                    jitter: float = 0.15, mirror: Optional[bool] = None) -> Optional[Dict[str, Any]]:
     W_m, D_m = brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT
-    r = pack.rules(W_m, D_m, brief.road_width_m, brief.city, brief.overrides)
+    r = pack.for_brief(brief)
     env = pack.envelope(W_m, D_m, r)
     if env["width_m"] < 3 or env["depth_m"] < 3:
         return None
@@ -505,7 +505,7 @@ def candidates(brief: Brief, n: int = 24, seed: int = 0, extra_arrangements: Opt
     rng = random.Random(seed)
     pool, seen = [], set()
     arr = (extra_arrangements or []) + arrangements()
-    for strat in strategies(brief, pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)):
+    for strat in strategies(brief, pack.for_brief(brief)):
         for a in arr:
             for mirror in (True, False):
                 tries = [make_candidate(brief, rng, strat, a, jitter=0.15 if i == 0 else 0.3, mirror=mirror) for i in range(variants)]

@@ -25,12 +25,47 @@ def _merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+class UnsupportedCity(ValueError):
+    """No rule pack for this city: nothing is evaluated (never substituted with another city's rules)."""
+    def __init__(self, city: str):
+        self.city = city
+        super().__init__(f"No rule pack for {city!r}. Supported: {', '.join(cities())}.")
+
+    def detail(self) -> Dict[str, Any]:
+        return {"scope": "unsupported_jurisdiction", "city": self.city, "supported": cities(), "message": str(self)}
+
+
+def cities():
+    return sorted(f[:-len(".draft.json")] for f in os.listdir(DATA) if f.endswith(".draft.json") and not f.endswith(".rates.draft.json"))
+
+
 @cache
 def load(city: str = "mumbai") -> Dict[str, Any]:
+    if city not in cities():
+        raise UnsupportedCity(city)
     with open(os.path.join(DATA, "india.nbc.json"), encoding="utf-8") as f:
         base = json.load(f)
     with open(os.path.join(DATA, f"{city}.draft.json"), encoding="utf-8") as f:
         return _merge(base, json.load(f))
+
+
+def version(city: str = "mumbai") -> str:
+    """The exact rules a result was computed with: national base and city pack versions."""
+    with open(os.path.join(DATA, "india.nbc.json"), encoding="utf-8") as f:
+        nbc = json.load(f)["pack_version"]
+    return f"india.nbc@{nbc}+{city}@{load(city)['pack_version']}"
+
+
+def _band(rows, area: float, road: float, by_area: bool):
+    """First row with area_min < area <= area_max and road_min <= road < road_max; else the nearest row, flagged."""
+    def fits(r):
+        a_ok = not by_area or r.get("plot_area_min_m2", 0) < area <= r["plot_area_max_m2"]
+        return a_ok and r.get("road_width_min_m", 0) <= road < r.get("road_width_max_m", math.inf)
+    hit = next((r for r in rows if fits(r)), None)
+    if hit:
+        return hit, True
+    near = min(rows, key=lambda r: (abs(area - r["plot_area_max_m2"]) if by_area else 0) + abs(road - r.get("road_width_max_m", road)))
+    return near, False
 
 
 def services(city: str = "mumbai") -> Dict[str, Any]:
@@ -70,22 +105,37 @@ def _v(node: Dict[str, Any]) -> Any:
     return node["value"]
 
 
-def rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str = "mumbai", overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Flattened thresholds for one plot. Rows are picked by plot area (setbacks) and road width (FSI)."""
-    return apply_overrides(_rules(plot_w_m, plot_d_m, road_m, city), overrides)
+def rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str = "mumbai", overrides: Optional[Dict[str, Any]] = None,
+          corner: Optional[str] = None) -> Dict[str, Any]:
+    """Flattened thresholds for one plot. Setback rows are picked by plot area and road width, FSI rows by road width.
+    corner: "left" or "right" when that side also faces a road (it then takes the front setback)."""
+    return apply_overrides(_rules(plot_w_m, plot_d_m, road_m, city, corner), overrides)
 
 
 @cache
-def _rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str) -> Dict[str, Any]:
+def _rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str, corner: Optional[str] = None) -> Dict[str, Any]:
     p = load(city)
     area = plot_w_m * plot_d_m
-    sb_rows = p["setbacks"]["by_plot_and_road"]
-    sb = next((r for r in sb_rows if area <= r["plot_area_max_m2"]), sb_rows[-1])
+    sb, sb_ok = _band(p["setbacks"]["by_plot_and_road"], area, road_m, True)
     fsi_rows = p["fsi"]["base_by_road_width"]
-    fsi_row = next((r for r in fsi_rows if road_m <= r["road_width_max_m"]), fsi_rows[-1])
+    fsi_row, fsi_ok = _band(fsi_rows, area, road_m, False)
     mr, st = p["min_room"], p["stair"]
+    side, front = _v(sb["side"]), _v(sb["front"])
+    assumptions = [] if sb_ok else [f"No setback row in the {p['city']} draft for {area:.0f} m² on a {road_m:g} m road; the nearest row is used."]
+    if not fsi_ok:
+        assumptions.append(f"No FSI row for a {road_m:g} m road; the nearest row is used.")
+    if corner:
+        assumptions.append(f"Corner plot: the {corner} side takes the front setback ({p['setbacks']['corner_plot']['source']}, unverified).")
     return {
         "city": p["city"],
+        "rules_version": version(city),
+        "band_assumptions": assumptions,
+        "setback_band": {k: sb.get(k) for k in ("plot_area_min_m2", "plot_area_max_m2", "road_width_min_m", "road_width_max_m")} | {"matched": sb_ok},
+        "fsi_band": {k: fsi_row.get(k) for k in ("road_width_min_m", "road_width_max_m")} | {"matched": fsi_ok},
+        "fsi_allowances": p["fsi"].get("allowances", []),
+        "setback_left_m": front if corner == "left" else side,
+        "setback_right_m": front if corner == "right" else side,
+        "corner": corner,
         "verified": p.get("verified", False),
         "setback_front_m": _v(sb["front"]),
         "setback_side_m": _v(sb["side"]),
@@ -108,6 +158,18 @@ def _rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str) -> Dict[s
         "stair_min_width_m": _v(st["min_width_m"]),
         "stair_max_riser_mm": _v(st["max_riser_mm"]),
         "stair_min_tread_mm": _v(st["min_tread_mm"]),
+        "stair_min_headroom_m": _v(st["min_headroom_m"]),
+        "stair_landing_ratio": _v(st["min_landing_ratio"]),
+        "court_min_m": _v(p["ventilation"]["interior_open_space_min_m"]),
+        "access_door_clear_mm": _v(p["accessibility"]["door_clear_mm"]),
+        "access_threshold_mm": _v(p["accessibility"]["threshold_max_mm"]),
+        "egress_travel_m": _v(p["egress"]["travel_distance_m"]),
+        "wall_ext_m": _v(p["walls"]["exterior_m"]),
+        "wall_int_m": _v(p["walls"]["interior_m"]),
+        "sources": {"window_ratio": p["ventilation"]["window_to_floor_ratio"]["source"], "stair": st["max_riser_mm"]["source"],
+                    "headroom": st["min_headroom_m"]["source"], "court": p["ventilation"]["interior_open_space_min_m"]["source"],
+                    "access": p["accessibility"]["door_clear_mm"]["source"], "egress": p["egress"]["travel_distance_m"]["source"],
+                    "doors": p["doors_mm"]["main"]["source"], "max_height": p["max_height"]["source"]},
         "car_stall_m": _v(p["parking"]["car_stall_size_m"]),
         "min_column_mm": _v(p["structural"]["min_column_mm"]),
         "span_depth_ratio": _v(p["structural"]["span_depth_ratio"]),
@@ -122,7 +184,7 @@ def _rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str) -> Dict[s
 
 def envelope(plot_w_m: float, plot_d_m: float, r: Dict[str, Any]) -> Dict[str, float]:
     """Buildable rectangle after setbacks: width along the frontage, depth away from the road."""
-    w = plot_w_m - 2 * r["setback_side_m"]
+    w = plot_w_m - r.get("setback_left_m", r["setback_side_m"]) - r.get("setback_right_m", r["setback_side_m"])
     d = plot_d_m - r["setback_front_m"] - r["setback_rear_m"]
     return {"width_m": max(w, 0.0), "depth_m": max(d, 0.0), "area_m2": max(w, 0.0) * max(d, 0.0)}
 
@@ -132,3 +194,9 @@ def stair_box(r: Dict[str, Any]) -> Dict[str, float]:
     risers = -(-int(FLOOR_HEIGHT_M * 1000) // int(r["stair_max_riser_mm"]))  # ceil
     flight_run = (risers // 2) * r["stair_min_tread_mm"] / 1000
     return {"width_m": 2 * r["stair_min_width_m"] + 0.1, "length_m": round(flight_run + r["stair_min_width_m"], 2), "risers": risers}
+
+
+def for_brief(brief) -> Dict[str, Any]:
+    """The rules for a family's plot: their road, city, corner side and any professional overrides."""
+    corner = (getattr(brief, "corner_side", None) or "right") if getattr(brief, "corner_plot", False) else None
+    return rules(brief.plot_width_ft * FT, brief.plot_depth_ft * FT, brief.road_width_m, brief.city, brief.overrides, corner)

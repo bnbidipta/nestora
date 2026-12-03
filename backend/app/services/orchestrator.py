@@ -87,7 +87,7 @@ VARIANTS = 4  # layouts tried per strategy/arrangement/mirror; the most realisti
 def _learned_arrangements(brief: Brief) -> List[Dict[str, Any]]:
     """Room types per floor for the brief's first strategy -> learned arrangement (None if the model isn't installed)."""
     try:
-        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
+        r = pack.for_brief(brief)
         st = generator.strategies(brief, r)[0]
         prog = generator.program(brief, r, st["floors"], st["parking"], st["stilt"])
         floors: Dict[int, List[str]] = {}
@@ -109,7 +109,7 @@ def _solved(brief: Brief, prefs: Dict[str, float], scored, seed: int, on_each=No
     best: Dict[str, Dict[str, Any]] = {}
     for c, e in sorted(scored, key=lambda x: -x[1]["score"]["total"]):
         best.setdefault(str(c["strategy"]), c)
-    r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
+    r = pack.for_brief(brief)
     strats = generator.strategies(brief, r)
     asked = strats[0]
     jobs = list(best.values())
@@ -241,7 +241,7 @@ def plot_check(w_ft: float, d_ft: float, road_m: float, city: str = "mumbai") ->
 def infeasible_reason(brief: Brief) -> str:
     from backend.app.services import pack
     W, D = brief.plot_width_ft * FT, brief.plot_depth_ft * FT
-    r = pack.rules(W, D, brief.road_width_m, brief.city, brief.overrides)
+    r = pack.for_brief(brief)
     env = pack.envelope(W, D, r)
     return (f"After the required setbacks ({r['setback_front_m']} m front, {r['setback_side_m']} m sides, {r['setback_rear_m']} m rear) "
             f"the buildable area is only {env['width_m']:.1f} × {env['depth_m']:.1f} m. That is too small to fit a stair and "
@@ -473,6 +473,7 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
         twin.metadata["versions"] = ([{"note": twin.metadata.get("last_note", "Earlier design"), "at": time.time(),
                                        "brief": twin.metadata.get("brief"), "cand": prev}] + twin.metadata.get("versions", []))[:VERSIONS]
     twin.metadata["last_note"] = trace[-1] if trace else "Design"
+    twin.metadata["design_revision"] = twin.metadata.get("design_revision", 0) + 1  # results and reviews bind to it
     decisions = derive.apply(twin, brief, cand)
     trace.append(f"Derived structure ({len(twin.structure.columns)} columns, {twin.structure.foundation.type}), MEP and BOQ.")
     trad = traditions.evaluate(cand, brief.facing, brief.traditions)
@@ -512,7 +513,7 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     _STRUCT_POOL.submit(_design_structure, twin.house_id, brief, run)
     return {"success": judge.passed, "house_id": twin.house_id, "status": twin.status, "execution_trace": trace,
             "judge_summary": judge.to_dict(), "decisions": decisions, "requirements": twin.metadata["requirements"],
-            "status_reasons": reasons}
+            "status_reasons": reasons, "evaluation": twin.metadata.get("evaluation")}
 
 
 # at most two frame analyses at once; queued runs that a newer change superseded return immediately
@@ -526,7 +527,7 @@ def _design_structure(house_id: str, brief: Brief, run: str) -> None:
         twin = HouseTwinRepository.get(house_id)
         if not twin or (twin.metadata.get("structure_check") or {}).get("run") != run:
             return
-        r = {**pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides),
+        r = {**pack.for_brief(brief),
              **pack.structural(brief.city)}
         d = structure.design(twin, r, brief.soil_sbc_kn_m2)
         status = d.get("status", "done")
@@ -537,6 +538,14 @@ def _design_structure(house_id: str, brief: Brief, run: str) -> None:
     if twin and (twin.metadata.get("structure_check") or {}).get("run") == run:
         twin.structural_design = d
         twin.metadata["structure_check"] = {"status": status, "run": run}
+        cand = twin.metadata.get("chosen_candidate")
+        if cand and status == "done":  # stair headroom is measurable now that the beams exist
+            derive.refresh_checks(twin, brief, cand)
+            judge = JudgeService.validate_house(twin)
+            twin.metadata["final_judge"] = judge.to_dict()
+            if not judge.passed and twin.status == "ready":
+                twin.status = "needs_review"
+                twin.metadata["status_reasons"] = ["A code check failed: " + judge.failures[0]["message"]]
         HouseTwinRepository.save(twin)
 
 
@@ -571,6 +580,29 @@ def commit_whatif(house_id: str, preview_id: Optional[str], change: str, note: s
     twin.metadata["whatif_applied"] = {"id": pending.get("id"), "result": keep}
     HouseTwinRepository.save(twin)
     return res
+
+
+REVIEW_KINDS = ("professional_review", "authority_approval")
+
+
+def reviews(twin: HouseTwin) -> List[Dict[str, Any]]:
+    """Review and approval records, each marked current only while the site, geometry and rule version it signed are
+    unchanged (any later change makes it stale; it is kept, never re-attached to the new revision)."""
+    now = derive.basis(twin)
+    return [{**r, "current": bool(now) and r.get("basis") == now} for r in twin.metadata.get("reviews", [])]
+
+
+def add_review(house_id: str, kind: str, by: str, scope: str, note: str, reference: str = "") -> Dict[str, Any]:
+    twin = _get(house_id)
+    if kind not in REVIEW_KINDS:
+        raise ValueError(f"kind must be one of {REVIEW_KINDS}")
+    if twin.geometry is None:
+        raise ValueError("No design to review yet.")
+    rec = {"kind": kind, "by": by, "scope": scope, "note": note, "reference": reference, "at": time.time(),
+           "revision": twin.geometry.revision, "rules_version": twin.geometry.rules_version, "basis": derive.basis(twin)}
+    twin.metadata["reviews"] = (twin.metadata.get("reviews") or []) + [rec]
+    HouseTwinRepository.save(twin)
+    return {**rec, "current": True}
 
 
 def _get(house_id: str) -> HouseTwin:

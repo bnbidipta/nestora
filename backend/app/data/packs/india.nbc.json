@@ -69,6 +69,14 @@
       "verified": false,
       "confidence": "high",
       "notes": "Total unobstructed window/ventilator area opening directly to open air must be >= 10% of floor area, with at least 50% openable."
+    },
+    "interior_open_space_min_m": {
+      "value": 3.0,
+      "unit": "m",
+      "source": "NBC 2016 Part 3, cl. 8.2 (interior open space)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "A window opening onto an inner court needs the court at least this wide."
     }
   },
   "doors_mm": {
@@ -121,6 +129,22 @@
       "verified": false,
       "confidence": "high",
       "notes": "Minimum tread width without nosing for residential stairs."
+    },
+    "min_headroom_m": {
+      "value": 2.2,
+      "unit": "m",
+      "source": "NBC 2016 Part 4, cl. 4.4.2.4.3 (headroom over stairs)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Clear headroom over any point of a flight or landing."
+    },
+    "min_landing_ratio": {
+      "value": 1.0,
+      "unit": "x stair width",
+      "source": "NBC 2016 Part 4, cl. 4.4.2.4.3",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "A landing at least as deep as the stair is wide."
     }
   },
   "structural": {
@@ -340,5 +364,51 @@
     "soil_bearing_kn_m2",
     "max_beam_span_m",
     "window_ratio"
-  ]
+  ],
+  "accessibility": {
+    "door_clear_mm": {
+      "value": 900,
+      "unit": "mm",
+      "source": "Harmonised Guidelines and Space Standards for Barrier Free Built Environment (MoHUA 2021)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Clear opening of a door on an accessible route."
+    },
+    "threshold_max_mm": {
+      "value": 12,
+      "unit": "mm",
+      "source": "Harmonised Guidelines (MoHUA 2021)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Highest threshold on an accessible route."
+    }
+  },
+  "egress": {
+    "travel_distance_m": {
+      "value": 22.5,
+      "unit": "m",
+      "source": "NBC 2016 Part 4, Table 22 (residential, Group A)",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Longest travel from a room to the exit at street level."
+    }
+  },
+  "walls": {
+    "exterior_m": {
+      "value": 0.23,
+      "unit": "m",
+      "source": "Common practice (230 mm brick)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Outer wall thickness assumed when no survey or drawing exists."
+    },
+    "interior_m": {
+      "value": 0.115,
+      "unit": "m",
+      "source": "Common practice (115 mm brick)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Partition thickness assumed."
+    }
+  }
 }

@@ -43,7 +43,10 @@ def list_styles():
 def plot_check(w: float, d: float, road: float = 9, city: str = "mumbai"):
     if not (15 <= w <= 200 and 15 <= d <= 300 and 3 <= road <= 60):
         raise HTTPException(status_code=422, detail="Plot or road size out of range.")
-    return orchestrator.plot_check(w, d, road, city if city == "mumbai" else "mumbai")
+    try:  # an unsupported city is refused, never checked as Mumbai
+        return orchestrator.plot_check(w, d, road, city.strip().lower())
+    except pack.UnsupportedCity as e:
+        raise HTTPException(status_code=422, detail=e.detail())
 
 
 @router.get("/traditions")
@@ -180,6 +183,33 @@ def set_override(house_id: str, body: OverrideIn, user: Optional[str] = Depends(
     twin.metadata["brief"] = b
     HouseTwinRepository.save(twin)
     return {"success": True, "overrides": ov}
+
+
+class ReviewIn(BaseModel):
+    kind: Literal["professional_review", "authority_approval"]
+    scope: str = Field(min_length=3, max_length=200)  # what was checked, e.g. "architecture: openings, stairs, routes"
+    note: str = Field(default="", max_length=2000)
+    reference: str = Field(default="", max_length=120)  # an approval number, a report id
+
+
+@router.get("/house/{house_id}/checks")
+def get_checks(house_id: str):
+    """Rule results measured on the current geometry, the revision and rule version they belong to, and the review
+    records (current only while the reviewed site, geometry and rules are unchanged)."""
+    twin = _twin(house_id)
+    return {"evaluation": twin.metadata.get("evaluation"), "results": [c.model_dump() for c in twin.checks],
+            "reviews": orchestrator.reviews(twin)}
+
+
+@router.post("/house/{house_id}/reviews")
+def add_review(house_id: str, body: ReviewIn, user: Optional[str] = Depends(require_edit)):
+    """A verified professional records a review (or an authority approval) of this exact revision."""
+    if not user or user not in PROS:
+        raise HTTPException(status_code=403, detail="Only verified architects and engineers can record a review.")
+    try:
+        return orchestrator.add_review(house_id, body.kind, user, body.scope.strip(), body.note.strip(), body.reference.strip())
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.post("/house/{house_id}/brief")
@@ -458,7 +488,7 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
             raise HTTPException(status_code=422, detail="This design already has a guest room.")
         upd["guest_room"] = True
     elif body.change == "floor":
-        r = pack.rules(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, brief.road_width_m, brief.city, brief.overrides)
+        r = pack.for_brief(brief)
         if strat["floors"] + 1 > int(r["max_height_m"] // pack.FLOOR_HEIGHT_M):
             raise HTTPException(status_code=422, detail="The height limit on this plot doesn't allow another floor.")
         strat["floors"] += 1
@@ -521,7 +551,8 @@ def export_dxf(house_id: str):
         raise HTTPException(status_code=409, detail="Generate a design first.")
     md = twin.metadata
     pw, pd = twin.plot.plot_width_ft * FT, twin.plot.plot_depth_ft * FT
-    sx, sy = md.get("setback_side_m", 0), md.get("setback_front_m", 0)
+    geo = twin.geometry
+    sx, sy = (geo.site.setbacks_m["left"] if geo else md.get("setback_side_m", 0)), md.get("setback_front_m", 0)
     ents: List[str] = []
 
     def line(layer, x1, y1, x2, y2):
@@ -547,10 +578,32 @@ def export_dxf(house_id: str):
                 text("LABELS", ox, -2.4, 0.25, ("ACCEPTED CHANGES: " if req.get("accepted") else "UNMET: ") + ", ".join(unmet))
             if req.get("route_blocked"):
                 text("LABELS", ox, -2.9, 0.25, "NOT REACHABLE: " + ", ".join(req["route_blocked"]))
+            ev = md.get("evaluation") or {}
+            if ev:
+                sm = ev.get("summary", {})
+                text("LABELS", ox, -3.4, 0.25, f"DESIGN REV {ev.get('revision')} RULES {ev.get('rules_version')} - CHECKS "
+                                               f"{sm.get('pass', 0)} PASS {sm.get('fail', 0)} FAIL {sm.get('unknown', 0)} UNKNOWN")
+                for k, c in enumerate(c for c in twin.checks if c.status in ("fail", "unknown")):
+                    text("CHECKS", ox, -3.9 - 0.35 * k, 0.2, f"{c.status.upper()} {c.rule} {c.element}: {c.reason}")
         for r in fl.rooms:
             x, y, w, d = ox + sx + r.x * FT, sy + r.y * FT, r.length_ft * FT, r.width_ft * FT
             rect(f"ROOMS_F{fl.floor_no}", x, y, w, d)
             text("LABELS", x + 0.15, y + d / 2, 0.25, f"{r.name} {w:.2f}x{d:.2f}m")
+        walls = {w.id: w for w in geo.walls} if geo else {}
+        for o in (o for o in (geo.openings if geo else []) if o.floor == fl.floor_no):  # placed doors and windows
+            w = walls[o.wall]
+            L = max(((w.x1 - w.x0) ** 2 + (w.y1 - w.y0) ** 2) ** 0.5, 1e-9)
+            ux, uy = (w.x1 - w.x0) / L, (w.y1 - w.y0) / L
+            ax, ay = ox + sx + w.x0 + ux * o.offset_m, sy + w.y0 + uy * o.offset_m
+            bx, by = ax + ux * o.width_m, ay + uy * o.width_m
+            if o.kind in ("window", "vent"):
+                for e in (-0.05, 0.05):
+                    line("WINDOWS", ax - uy * e, ay + ux * e, bx - uy * e, by + ux * e)
+            else:
+                line("DOORS", ax, ay, bx, by)
+                if o.kind == "door":  # the leaf drawn open at 90 degrees
+                    line("DOORS", ax, ay, ax - uy * o.width_m, ay + ux * o.width_m)
+                text("DOORS", (ax + bx) / 2, (ay + by) / 2 + 0.05, 0.12, f"{o.id} {o.clear_width_m:.2f}")
         for c in twin.structure.columns:
             cx, cy = ox + sx + c.x * FT, sy + c.y * FT
             w, d = c.size_mm / 1000, (c.size_y_mm or c.size_mm) / 1000

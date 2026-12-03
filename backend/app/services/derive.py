@@ -14,7 +14,7 @@ from backend.app.models.brief import LIFT_FROM_FLOORS, Brief
 from backend.app.models.twin import (
     ACUnit, BOQ, Beam, ColorWall, Column, Floor, Foundation, HouseTwin, MEP, Room, Structure, StyleInfo, WastePipe,
 )
-from backend.app.services import generator, pack
+from backend.app.services import checks, generator, geometry, pack
 from backend.app.services.engines import acoustics, climate, finishes, furniture, land, mep as mep_routes
 from backend.app.services.judge import required_pump_head_m
 from backend.app.services.names import display
@@ -48,26 +48,16 @@ def _floor_material(t: str, style: Dict[str, Any], brief: Brief) -> str:
     return finishes.choose_floor(t, brief, style["materials"]["floor"])
 
 
-def _door_mm(rm: Dict[str, Any], brief: Brief, r: Dict[str, Any]) -> int:
-    t = rm["type"]
-    wide = brief.elder_mobility_issue and ("elder" in rm["id"] or t in ("living", "entrance"))
-    if t in ("entrance", "living") and rm["floor"] == (1 if rm.get("stilt") else 0):
-        return max(r["door_main_mm"], 1050 if wide else 0)
-    if t == "toilet":
-        return 900 if "elder" in rm["id"] and brief.elders else r["door_toilet_mm"]
-    if t in ("bedroom", "bedroom_master", "bedroom_elder", "study", "lounge", "kitchen", "help"):
-        return 1000 if wide else r["door_habitable_mm"]
-    return r["door_habitable_mm"]
-
-
 def style_for(brief: Brief, cand: Dict[str, Any]) -> Dict[str, Any]:
     """With several picked styles, each option gets one of them (stable per candidate), so the options mix the styles."""
     picks = [x for x in brief.styles if x in styles()] or ["indian_contemporary"]
     return styles()[picks[zlib.crc32(str(cand.get("id", "")).encode()) % len(picks)]]
 
 
-def build_floors(brief: Brief, cand: Dict[str, Any]) -> List[Floor]:
+def build_floors(brief: Brief, cand: Dict[str, Any], geo=None) -> List[Floor]:
+    """Rooms in the twin. Window areas and door widths are the openings actually placed on walls (services/geometry.py)."""
     r, env = cand["rules"], cand["envelope"]
+    geo = geo or geometry.build(brief, cand)
     st = style_for(brief, cand)
     pal = st["palette"]
     floors = []
@@ -76,14 +66,15 @@ def build_floors(brief: Brief, cand: Dict[str, Any]) -> List[Floor]:
         for rm in sorted((x for x in cand["layout"]["rooms"] if x["floor"] == f), key=lambda x: (x["y"], x["x"])):
             l, w = round(rm["w"] / FT, 2), round(rm["d"] / FT, 2)
             area = round(l * w, 1)
-            needs_window = rm["hab"] or rm["type"] == "kitchen"
-            window = round(area * r["window_ratio"] * 1.2, 1) if rm["exterior"] and needs_window else (4.0 if rm["exterior"] and rm["wet"] else 0.0)
+            window = round(sum(o.width_m * o.height_m for o in geo.openings
+                               if o.kind in ("window", "vent") and o.connects[0] == rm["id"]) / SQFT, 1)
+            door = next((o for o in geo.openings if o.kind == "door" and o.connects[0] == rm["id"]), None)
             light, dark = sorted((pal["wall"], pal["accent"]), key=lambda h: -colour("", h).lrv)
             # interiors need reflectance: the lighter style tone on walls, the darker as the feature accent
             wall = (light if colour("", light).lrv >= 55 else "#EFE9DD") if rm["type"] not in ("toilet", "kitchen") else "#F4F6F6"
             rooms.append(Room(
                 name=rm["id"], type=rm["type"], length_ft=l, width_ft=w, area_sqft=area, window_area_sqft=window,
-                door_width_mm=_door_mm(dict(rm, stilt=cand["layout"].get("stilt")), brief, r),
+                door_width_mm=round(door.width_m * 1000) if door else geometry.door_mm(rm, brief, r),
                 color_wall_A=colour(f"{st['name']} wall", wall),
                 color_accent=colour(f"{st['name']} accent", dark) if rm["hab"] else None,
                 material_floor=_floor_material(rm["type"], st, brief),
@@ -233,8 +224,10 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
     twin.family.disabilities = ["mobility"] if brief.elder_mobility_issue else []
     twin.family.faith = ",".join(f"{k}:{v}" for k, v in brief.traditions.items())
     twin.budget.total_budget_inr = brief.budget_inr
-    twin.floors = build_floors(brief, cand)
+    geo = geometry.build(brief, cand, revision=twin.metadata.get("design_revision", 0))
+    twin.floors = build_floors(brief, cand, geo)
     twin.structure = build_structure(brief, cand)
+    twin.geometry = geo
     twin.mep = build_mep(twin, brief)
     boq = build_boq(twin, brief, cand)
     exp = boq["tiers"][brief.tier]["expected"]
@@ -256,8 +249,9 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
         "fsi_built_up_sqft": round(built, 1), "fsi_used": round(built / twin.plot.plot_area_sqft, 2),
         "fsi_base": r["fsi_base"], "fsi_max": r["fsi_max"], "stair_width_mm": int(r["stair_min_width_m"] * 1000),
         "pack_verified": r["verified"], "boq": boq, "candidate_id": cand["id"], "strategy": cand["strategy"],
-        "dropped_rooms": cand["layout"]["dropped"], "brief": brief.model_dump(),
+        "dropped_rooms": cand["layout"]["dropped"], "brief": brief.model_dump(), "corner": r.get("corner"),
     })
+    refresh_checks(twin, brief, cand)
     decisions = [
         {"field": "setbacks", "value": f"{r['setback_front_m']}/{r['setback_side_m']}/{r['setback_rear_m']} m", "source": "pack", "rule": r["setback_source"],
          "reason": f"Plot {twin.plot.plot_area_sqft * SQFT:.0f} m² → buildable {env['width_m']:.2f} × {env['depth_m']:.2f} m."},
@@ -302,6 +296,28 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
         run_engines(twin, brief, st, boq)
     twin.metadata["decisions"] = decisions
     return decisions
+
+
+def refresh_checks(twin: HouseTwin, brief: Brief, cand: Dict[str, Any]) -> None:
+    """Rule results against the twin's geometry. Run again when the frame is designed (stair headroom needs it)."""
+    from backend.app.services import requirements
+    if twin.geometry is None:
+        return
+    twin.geometry.stairs = geometry.stairs(cand["layout"]["rooms"], cand["rules"], twin.structural_design or None)
+    pk = requirements.parking(brief, cand, twin) if brief.parking == "car" else None
+    twin.checks = checks.evaluate(twin.geometry, cand["rules"], brief, generator.built_up_m2(cand["layout"]), pk)
+    twin.metadata["evaluation"] = {"revision": twin.geometry.revision, "rules_version": twin.geometry.rules_version,
+                                   "basis": basis(twin), "summary": checks.summary(twin.checks)}
+
+
+def basis(twin: HouseTwin) -> str:
+    """Fingerprint of everything a review signs off: site facts, geometry and the rule version. Any change makes it stale."""
+    import hashlib
+    g = twin.geometry
+    if g is None:
+        return ""
+    payload = g.model_dump(exclude={"revision"})
+    return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def run_engines(twin: HouseTwin, brief: Brief, st: Dict[str, Any], boq: Dict[str, Any]) -> None:

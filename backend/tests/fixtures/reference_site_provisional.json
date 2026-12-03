@@ -5,11 +5,13 @@
   "proves": [
     "the parking model can represent a single side-by-side bay entered from a surveyed gate",
     "a separate pedestrian entrance lets the living room sit behind it",
-    "an elder's ground-floor bedroom and bath are reachable from the street entrance at the stated levels"
+    "an elder's ground-floor bedroom and bath are reachable from the street entrance at the stated levels",
+    "doors placed on its walls give every room a door path from the street; the elder's route has no stair (PR 3)"
   ],
   "does_not_prove": [
     "rule applicability under BMC for any real plot (the Mumbai pack is an unverified draft)",
-    "door positions and clear widths (PR 3)",
+    "a guest WC off the circulation: every toilet in this plan opens off a bedroom (route.guest_wc fails)",
+    "stair headroom until the frame above the stair is designed",
     "structural adequacy"
   ],
   "site": {

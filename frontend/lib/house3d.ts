@@ -76,6 +76,25 @@ function pieces(a: number, b: number, H: number, ops: Opening[]): { a: number; b
 
 export interface FloorIn { floor_no: number; floor_height_ft: number; rooms: PRoom[] }
 
+/** A placed door or window from the twin's geometry (feet, plan frame): the wall line it sits on and its span. */
+export interface PlacedOpening { floor: number; horiz: boolean; c: number; a: number; b: number; bottom: number; top: number; window: boolean; room?: string }
+
+/** The twin's placed openings (metres, on walls) as spans on wall lines in feet. */
+export function placedOpenings(geo: { walls: { id: string; x0: number; y0: number; x1: number; y1: number }[];
+  openings: { kind: string; floor: number; wall: string; offset_m: number; width_m: number; height_m: number; sill_m: number; connects: (string | null)[] }[] } | null | undefined): PlacedOpening[] {
+  if (!geo) return [];
+  const walls = new Map(geo.walls.map((w) => [w.id, w]));
+  return geo.openings.flatMap((o) => {
+    const w = walls.get(o.wall);
+    if (!w) return [];
+    const horiz = Math.abs(w.y1 - w.y0) < 1e-6;
+    const s0 = (horiz ? Math.min(w.x0, w.x1) : Math.min(w.y0, w.y1)) + o.offset_m;
+    const isWin = o.kind === 'window' || o.kind === 'vent';
+    return [{ floor: o.floor, horiz, c: (horiz ? w.y0 : w.x0) * M, a: s0 * M, b: (s0 + o.width_m) * M,
+      bottom: o.sill_m * M, top: (o.sill_m + o.height_m) * M, window: isWin, room: o.connects[0] ?? undefined }];
+  });
+}
+
 const M = 3.28084;
 
 /** Pitched roof over a rectangle: gable or hip, ridge along the longer side, eaves overhanging by e. */
@@ -99,7 +118,7 @@ function pitched(x0: number, y0: number, x1: number, y1: number, z0: number, for
   return out;
 }
 
-export function buildHouse(floors: FloorIn[], doorWall: (room: string) => string | undefined, opts: { paint?: Record<string, { side: string; hex: string }[]>; terrace?: boolean; look?: Look; plot?: [number, number, number, number]; doorSpan?: (room: string) => number[] | null | undefined } = {}) {
+export function buildHouse(floors: FloorIn[], doorWall: (room: string) => string | undefined, opts: { paint?: Record<string, { side: string; hex: string }[]>; terrace?: boolean; look?: Look; plot?: [number, number, number, number]; doorSpan?: (room: string) => number[] | null | undefined; openings?: PlacedOpening[] } = {}) {
   const look = opts.look;
   const ex = look?.exterior;
   let mainDoor: { a: number; b: number; c: number } | null = null;
@@ -120,7 +139,16 @@ export function buildHouse(floors: FloorIn[], doorWall: (room: string) => string
     // openings per line key
     const ops = new Map<string, Opening[]>();
     const addOp = (horiz: boolean, c: number, o: Opening) => { const k = `${horiz ? 'h' : 'v'}${r1(c)}`; ops.set(k, [...(ops.get(k) ?? []), o]); };
-    for (const r of rs) {
+    const placed = (opts.openings ?? []).filter((o) => o.floor === f.floor_no);
+    for (const o of placed) {  // the backend placed these on real walls: draw exactly those
+      addOp(o.horiz, o.c, { a: o.a, b: o.b, bottom: o.bottom, top: o.top });
+      const host = rs.find((r) => r.name === o.room);
+      const side: Side = o.horiz ? (Math.abs(o.c - by0) < 0.1 ? 'front' : 'rear') : (Math.abs(o.c - bx0) < 0.1 ? 'left' : 'right');
+      if (o.window && isExt(o.horiz, o.c)) win.push({ side, horiz: o.horiz, c: o.c, a: o.a, b: o.b, bottom: o.bottom, top: o.top, base, t: host?.type ?? '' });
+      const main = !o.window && host && ['entrance', 'living'].includes(host.type ?? '') && isExt(o.horiz, o.c) && Math.abs(o.c - by0) < 0.1;
+      if (main && !mainDoor) mainDoor = { a: o.a, b: o.b, c: o.c };
+    }
+    for (const r of placed.length ? [] : rs) {
       const t = r.type ?? '';
       const es = edges(r);
       if (!OPEN_TYPES.includes(t)) {  // door: on its door wall, unless that's an outside wall of an inner room
