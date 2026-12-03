@@ -262,12 +262,7 @@ def start_options(house_id: str, seed: Optional[int] = None, background=None) ->
     prefs = twin.metadata.get("prefs", {})
     twin.metadata.pop("search_brief", None)
     scored = _fast(brief, prefs, seed)
-    if not brief.compact and not _rank(scored):  # standard rooms don't fit: try compact rooms with fold-away furniture
-        cb = brief.model_copy(update={"compact": True})
-        cs = _fast(cb, prefs, seed)
-        if _rank(cs):
-            brief, scored = cb, cs
-            twin.metadata["search_brief"] = cb.model_dump()  # the family's brief stays as they wrote it
+    # compact rooms only after the full search (solver included) finds nothing at standard sizes, below
     fast = _rank(scored)
     rev = twin.metadata.get("brief_revision", 0)
     if background and len(fast) >= FAST_SHOW:

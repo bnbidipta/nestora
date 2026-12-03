@@ -502,8 +502,27 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
     nb = Brief(**{**brief.model_dump(), **upd, "sources": {**brief.sources, **{k: "user" for k in upd}}})
     md = twin.metadata
     rng = random.Random(f"{md.get('seed', 0)}:{md.get('chosen')}:{body.change}")  # same preview for the same design
-    res = solver.solve_ex(nb, strat, rng, hint=cand, step_m=cand["layout"].get("upper_step_m", 0), resize=resize)
-    s = res["candidate"]
+    def outcome(hint):
+        res = solver.solve_ex(nb, strat, rng, hint=hint, step_m=cand["layout"].get("upper_step_m", 0) if hint else None, resize=resize)
+        s = res["candidate"]
+        if s is None:
+            return res, None, None, False
+        check = requirements.check(nb, s)
+        items = {i["id"]: i for i in check["requirements"]}
+        if body.change == "kitchen":
+            before_k = next((rm["w"] * rm["d"] for rm in cand["layout"]["rooms"] if rm["type"] == "kitchen"), 0)
+            got = any(rm["type"] == "kitchen" and rm["w"] * rm["d"] >= before_k * 1.2 - 1e-6 for rm in s["layout"]["rooms"])
+        else:
+            got = {"study": items.get("room.study", {}).get("status") == "met",
+                   "guest": items.get("room.guest", {}).get("status") == "met",
+                   "floor": s["floors"] == strat["floors"]}[body.change]
+        return res, s, check, got and not check["route_blocked"]
+
+    res, s, check, got = outcome(cand)  # near the current plan first
+    if not got and body.change != "kitchen":  # the near plan could not take it: a fresh layout of the same strategy
+        res2, s2, check2, got2 = outcome(None)
+        if got2 or s is None:
+            res, s, check, got = res2, s2, check2, got2
     if s is None:  # report what the search established; the current design stays
         why = {"infeasible": "It doesn't fit on this plot under our current layout model",
                "search_limit": "The search ran out of time before finding a layout",
@@ -511,16 +530,7 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
                "error": "The search failed"}.get(res["status"], "No layout found")
         return {"change": body.change, "applied": False, "possible": False, "outcome": res["status"],
                 "why": f"{why}. {res.get('why', '')}".strip(), "scope": res.get("scope", {})}
-    check = requirements.check(nb, s)
-    items = {i["id"]: i for i in check["requirements"]}
-    if body.change == "kitchen":
-        before_k = next((rm["w"] * rm["d"] for rm in cand["layout"]["rooms"] if rm["type"] == "kitchen"), 0)
-        got = any(rm["type"] == "kitchen" and rm["w"] * rm["d"] >= before_k * 1.2 - 1e-6 for rm in s["layout"]["rooms"])
-    else:
-        got = {"study": items.get("room.study", {}).get("status") == "met",
-               "guest": items.get("room.guest", {}).get("status") == "met",
-               "floor": s["floors"] == strat["floors"]}[body.change]
-    if not got or check["route_blocked"]:
+    if not got:
         return {"change": body.change, "applied": False, "possible": False, "outcome": "not_in_result",
                 "why": f"The new layout doesn't contain the {body.change} reachable from the entrance, so nothing changed.",
                 "dropped": s["layout"]["dropped"], "route_blocked": check["route_blocked"]}
