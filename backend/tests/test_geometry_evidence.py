@@ -250,3 +250,10 @@ def test_review_goes_stale_after_a_geometry_or_site_change(monkeypatch):
     b2 = _brief(neighbours={"rear": "building"})
     orchestrator.commit_edit(hid, b2, c2, "survey added")
     assert [r["current"] for r in orchestrator.reviews(HouseTwinRepository.get(hid))] == [False, False]
+
+
+def test_new_safety_values_cannot_be_overridden():
+    for k in ("stair_min_headroom_m", "court_min_m", "access_door_clear_mm", "egress_travel_m", "stair_landing_ratio"):
+        assert k in pack.SAFETY_LOCKED
+        r = pack.rules(9, 15, 9, overrides={k: {"value": 0.1, "reason": "test", "by": "x"}})
+        assert r[k] == pack.rules(9, 15, 9)[k]

@@ -363,7 +363,15 @@
     "min_safety_factor",
     "soil_bearing_kn_m2",
     "max_beam_span_m",
-    "window_ratio"
+    "window_ratio",
+    "stair_min_headroom_m",
+    "stair_landing_ratio",
+    "court_min_m",
+    "access_door_clear_mm",
+    "access_threshold_mm",
+    "egress_travel_m",
+    "wall_ext_m",
+    "wall_int_m"
   ],
   "accessibility": {
     "door_clear_mm": {

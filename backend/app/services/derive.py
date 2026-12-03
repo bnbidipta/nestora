@@ -311,12 +311,14 @@ def refresh_checks(twin: HouseTwin, brief: Brief, cand: Dict[str, Any]) -> None:
 
 
 def basis(twin: HouseTwin) -> str:
-    """Fingerprint of everything a review signs off: site facts, geometry and the rule version. Any change makes it stale."""
+    """Fingerprint of everything a review signs off: site facts, geometry, the rule version, any professional overrides
+    and the rule results themselves. Any change to one of them makes the review stale."""
     import hashlib
     g = twin.geometry
     if g is None:
         return ""
-    payload = g.model_dump(exclude={"revision"})
+    payload = {"geometry": g.model_dump(exclude={"revision"}), "checks": [c.model_dump() for c in twin.checks],
+               "overrides": (twin.metadata.get("brief") or {}).get("overrides") or {}}
     return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
