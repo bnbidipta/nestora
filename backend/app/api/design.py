@@ -517,7 +517,13 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
             got = {"study": items.get("room.study", {}).get("status") == "met",
                    "guest": items.get("room.guest", {}).get("status") == "met",
                    "floor": s["floors"] == strat["floors"]}[body.change]
-        return res, s, check, got and not check["route_blocked"]
+        if not got or check["route_blocked"]:
+            return res, s, check, False
+        trial = copy.deepcopy(twin)
+        derive.apply(trial, nb, s)
+        j = JudgeService.validate_house(trial)
+        res["judge_failure"] = None if j.passed else j.failures[0]["message"]
+        return res, s, (check, trial), j.passed
 
     res, s, check, got = outcome(cand)  # near the current plan first
     if not got and body.change != "kitchen":  # the near plan could not take it: a fresh layout of the same strategy
@@ -532,14 +538,13 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
         return {"change": body.change, "applied": False, "possible": False, "outcome": res["status"],
                 "why": f"{why}. {res.get('why', '')}".strip(), "scope": res.get("scope", {})}
     if not got:
+        if isinstance(check, tuple):  # it fitted, but the new layout fails a code check: report it, change nothing
+            return {"change": body.change, "applied": False, "possible": False, "outcome": "breaks_rule",
+                    "why": "That change breaks a rule: " + (res.get("judge_failure") or "see the checks") + "."}
         return {"change": body.change, "applied": False, "possible": False, "outcome": "not_in_result",
                 "why": f"The new layout doesn't contain the {body.change} reachable from the entrance, so nothing changed.",
                 "dropped": s["layout"]["dropped"], "route_blocked": check["route_blocked"]}
-    trial = copy.deepcopy(twin)
-    derive.apply(trial, nb, s)
-    j = JudgeService.validate_house(trial)
-    if not j.passed:
-        raise HTTPException(status_code=422, detail="That change breaks a rule: " + j.failures[0]["message"])
+    check, trial = check
     pid = f"w{random.randrange(16**8):08x}"
     twin.metadata["whatif"] = {"id": pid, "change": body.change, "brief": nb.model_dump(), "cand": s,
                                "base": {"chosen": md.get("chosen"), "brief_revision": md.get("brief_revision", 0)}}
