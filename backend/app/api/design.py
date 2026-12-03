@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from backend.app.models.brief import Brief
+from backend.app.models.twin import HouseTwin
 from backend.app.services import derive, generator, llm, orchestrator, pack, photo, requirements, traditions, solver, telemetry
 from backend.app.api import swipe
 from backend.app.services.access import rate_limit, require_edit
@@ -221,7 +222,7 @@ def save_brief(house_id: str, brief: Brief, _u: Optional[str] = Depends(require_
         brief.sources = {k: "user" for k in brief.model_fields_set if k in Brief.model_fields and k not in ("sources", "priorities")}
     twin.metadata["brief"] = brief.model_dump()
     twin.metadata["brief_revision"] = twin.metadata.get("brief_revision", 0) + 1  # acceptances bind to a revision
-    for k in ("pool", "search_brief", "accepted_changes", "whatif", "search"):
+    for k in ("pool", "search_brief", "accepted_changes", "whatif", "search", "compare", "compare_candidates"):
         twin.metadata.pop(k, None)
     twin.status = "draft"
     if brief.extracted:  # (consented users only) how much of what the description filled in did they keep?
@@ -556,7 +557,12 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
 @router.get("/house/{house_id}/export/dxf")
 def export_dxf(house_id: str):
     """AutoCAD R12 DXF in metres: plot, setback line, rooms with labels, columns. Floors side by side."""
-    twin = _twin(house_id)
+    return _dxf(_twin(house_id), house_id)
+
+
+def _dxf(twin, name: str, anonymous: bool = False):
+    """The drawings for one twin: plans, the section and (when designed) the structure. anonymous: for architects
+    reviewing a comparison, no house id and no status lines about the family."""
     if not twin.floors:
         raise HTTPException(status_code=409, detail="Generate a design first.")
     md = twin.metadata
@@ -580,7 +586,7 @@ def export_dxf(house_id: str):
         rect("PLOT", ox, 0, pw, pd)
         rect("SETBACK", ox + sx, sy, md.get("envelope_width_ft", 0) * FT, md.get("envelope_depth_ft", 0) * FT)
         text("LABELS", ox, -1.2, 0.5, f"FLOOR {fl.floor_no}  (concept, not for construction)")
-        if i == 0:
+        if i == 0 and not anonymous:
             req = md.get("requirements") or {}
             unmet = req.get("unmet_required") or []
             text("LABELS", ox, -1.9, 0.3, f"STATUS {twin.status.upper()} - BRIEF REV {md.get('brief_revision', 0)}")
@@ -644,6 +650,68 @@ def export_dxf(house_id: str):
         text("S_BBS", 0, ty, 0.3, f"BAR BENDING SCHEDULE  total {sd['bbs']['total_kg']} kg")
         for k, r in enumerate(sd["bbs"]["rows"]):
             text("S_BBS", 0, ty - 0.45 * (k + 1), 0.2, f"{r['member']} {r['mark']} {r['count']} x {r['dia_mm']} mm cut {r['cut_length_m']} m {r['kg']} kg")
+    if geo is not None:  # the section beside the plans: levels, slabs, the courtyard or void, the noon sun
+        from backend.app.services import section
+        sec = section.build(geo, md.get("city", "mumbai"), {"North": "N", "South": "S", "East": "E", "West": "W"}.get(twin.plot.orientation, "E"))
+        ox0 = len(twin.floors) * (pw + 3) + 2
+        text("SECTION", ox0, -1.2, 0.5, f"SECTION ALONG THE DEPTH AT X = {sec['cut_x_m']} m")
+        for y0, z0, y1, z1, kind in sec["lines"]:
+            line(f"SEC_{kind.upper()}", ox0 + y0 + 3, z0, ox0 + y1 + 3, z1)
+        for k, n in enumerate(sec["notes"]):
+            text("SECTION", ox0, -1.9 - 0.4 * k, 0.25, n)
+        for k, s_ in enumerate(sec["sun"]):
+            text("SECTION", ox0, sec["extent"]["z1"] + 0.6 + 0.35 * k, 0.22,
+                 f"NOON SUN {s_['season'].upper()} {s_['altitude_deg']} DEG FROM {s_['from'].upper()}")
     dxf = "\n".join(["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "6", "0", "ENDSEC",
                      "0", "SECTION", "2", "ENTITIES", *ents, "0", "ENDSEC", "0", "EOF"]) + "\n"
-    return Response(dxf, media_type="application/dxf", headers={"Content-Disposition": f'attachment; filename="{house_id}.dxf"'})
+    fname = "option" if anonymous else name
+    return Response(dxf, media_type="application/dxf", headers={"Content-Disposition": f'attachment; filename="{fname}.dxf"'})
+
+
+class VerdictIn(BaseModel):
+    by: Literal["family", "architect"] = "family"
+    text: str = Field(min_length=3, max_length=2000)  # what they would do differently in this home
+    spaces: List[str] = Field(default_factory=list, max_length=20)  # the rooms or spaces it is about
+
+
+@router.post("/house/{house_id}/compare", dependencies=[Depends(rate_limit("edit", 6))])
+def start_compare(house_id: str, tasks: BackgroundTasks, seed: Optional[int] = None, _u: Optional[str] = Depends(require_edit)):
+    """Two architecturally different homes for this brief (a shaded outdoor room, and privacy between generations).
+    Runs in the background; GET the same path to read it."""
+    twin = _twin(house_id)
+    if not twin.metadata.get("brief"):
+        raise HTTPException(status_code=409, detail="Save the brief first.")
+    pack.load(Brief(**twin.metadata["brief"]).city)  # an unsupported city is refused here (422), not in the background
+    cur = twin.metadata.get("compare") or {}
+    if cur.get("status") == "running" and cur.get("brief_revision") == twin.metadata.get("brief_revision", 0)             and time.time() - cur.get("at", 0) < 600:
+        return cur  # already running for this brief: one comparison at a time
+    twin.metadata["compare"] = {"status": "running", "brief_revision": twin.metadata.get("brief_revision", 0), "at": time.time()}
+    HouseTwinRepository.save(twin)
+    tasks.add_task(orchestrator.compare_run, house_id, seed)
+    return twin.metadata["compare"]
+
+
+@router.get("/house/{house_id}/compare")
+def get_compare(house_id: str):
+    md = _twin(house_id).metadata
+    return {**(md.get("compare") or {"status": "none"}), "verdicts": md.get("verdicts", [])}
+
+
+@router.post("/house/{house_id}/compare/{cand_id}/verdict")
+def add_verdict(house_id: str, cand_id: str, body: VerdictIn, _u: Optional[str] = Depends(require_edit)):
+    try:
+        return orchestrator.add_verdict(house_id, cand_id, body.by, body.text.strip(), body.spaces)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/house/{house_id}/compare/{cand_id}/dxf")
+def compare_dxf(house_id: str, cand_id: str, anonymous: bool = True):
+    """One compared option's plans and section, anonymised by default for architects' review."""
+    twin = _twin(house_id)
+    cand = next((c for c in twin.metadata.get("compare_candidates", []) if c["id"] == cand_id), None)
+    if not cand:
+        raise HTTPException(status_code=404, detail="That option is not in the current comparison.")
+    trial = HouseTwin(house_id="option")
+    derive.apply(trial, Brief(**twin.metadata["brief"]), cand, engines=False)
+    return _dxf(trial, cand_id, anonymous)

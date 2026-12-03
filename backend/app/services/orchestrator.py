@@ -51,7 +51,7 @@ def evaluate(brief: Brief, c: Dict[str, Any], prefs: Dict[str, float]) -> Dict[s
     judge = JudgeService.validate_house(twin)
     trad = traditions.evaluate(c, brief.facing, brief.traditions)
     req = requirements.check(brief, c, trad["veto"], twin)  # with the twin: columns in the car bay are checked too
-    s = rank.score(brief, c, prefs, trad["score"], len(judge.warnings), req)
+    s = rank.score(brief, c, prefs, trad["score"], len(judge.warnings), req, twin.geometry, twin.checks)
     tier = twin.metadata["boq"]["tiers"][brief.tier]
     return {
         "id": c["id"], "pass": judge.passed and not trad["veto"], "judge": judge.to_dict(), "veto": trad["veto"],
@@ -376,8 +376,10 @@ def select(house_id: str, keep: List[str], discard: List[str]) -> Dict[str, Any]
     current = {e["id"]: e for e in md.get("options", [])}
     keep = [k for k in keep if k in current]
     discard = [d for d in discard if d in current and d not in keep]
-    kept_f = [rank.features(pool[k]) for k in keep if k in pool]
-    disc_f = [rank.features(pool[d]) for d in discard if d in pool]
+    from backend.app.services import geometry
+    feats = lambda c: rank.features(c, geometry.build(brief, c))  # from the placed doors and spaces, as when ranked
+    kept_f = [feats(pool[k]) for k in keep if k in pool]
+    disc_f = [feats(pool[d]) for d in discard if d in pool]
     prefs = rank.update(md.get("prefs", {}), kept_f, disc_f)
     if brief.consent_training and (kept_f or disc_f):  # anonymous plan features of what was kept and discarded
         md["choices"] = (md.get("choices", []) + [{"kept": kept_f, "discarded": disc_f}])[-50:]
@@ -575,6 +577,46 @@ def commit_whatif(house_id: str, preview_id: Optional[str], change: str, note: s
     twin.metadata["whatif_applied"] = {"id": pending.get("id"), "result": keep}
     HouseTwinRepository.save(twin)
     return res
+
+
+def compare_run(house_id: str, seed: Optional[int] = None) -> None:
+    """Background: two architecturally different homes for the family's own brief (services/compare.py). Their candidates
+    join the pool, so either can be chosen through the normal choose (with any acceptance it needs)."""
+    from backend.app.services import compare
+    twin = _get(house_id)
+    brief = Brief(**twin.metadata["brief"])
+    prefs = twin.metadata.get("prefs", {})
+    rev = twin.metadata.get("brief_revision", 0)
+    try:
+        res = compare.build(brief, lambda b, c: evaluate(b, c, prefs), seed)
+        out = {k: v for k, v in res.items() if k != "candidates"}
+        out.update(status="done", brief_revision=rev)
+    except Exception as e:  # noqa: BLE001 - reported on the page, never hidden
+        log.warning("compare failed", exc_info=True)
+        res, out = {"candidates": []}, {"status": "failed", "why": f"{type(e).__name__}: {e}", "brief_revision": rev}
+    twin = _get(house_id)
+    if twin.metadata.get("brief_revision", 0) != rev:
+        return  # the brief changed while this ran: the result belongs to an old brief
+    ids = {c["id"] for c in twin.metadata.get("pool", [])}
+    twin.metadata["pool"] = twin.metadata.get("pool", []) + [c for c in res["candidates"] if c["id"] not in ids]
+    twin.metadata["compare_candidates"] = res["candidates"]
+    twin.metadata["compare"] = out
+    HouseTwinRepository.save(twin)
+
+
+def add_verdict(house_id: str, candidate_id: str, by: str, text: str, spaces: List[str]) -> Dict[str, Any]:
+    """What a family or architect would do differently in one compared option, with the spaces it is about."""
+    twin = _get(house_id)
+    cmp = twin.metadata.get("compare") or {}
+    opt = next((o for o in cmp.get("options", []) if o.get("id") == candidate_id), None)
+    if not opt:
+        raise ValueError("That option is not in the current comparison.")
+    known = {r["id"] for r in opt.get("preview", [])}
+    rec = {"candidate_id": candidate_id, "concept": opt["concept"], "by": by, "text": text,
+           "spaces": [x for x in spaces if x in known], "brief_revision": cmp.get("brief_revision"), "at": time.time()}
+    twin.metadata["verdicts"] = (twin.metadata.get("verdicts") or []) + [rec]
+    HouseTwinRepository.save(twin)
+    return rec
 
 
 REVIEW_KINDS = ("professional_review", "authority_approval")

@@ -15,21 +15,27 @@ from backend.app.services import orchestrator
 HERE = os.path.dirname(__file__)
 
 
-def _geom(ev):
-    return {(r["f"], r["id"]): (r["x"], r["y"], r["w"], r["d"]) for r in ev["preview"]}
+def _geom(ev, mirror=False):
+    W = ev["summary"]["envelope_ft"][0]
+    return {(r["f"], r["id"]): (round(W - r["x"] - r["w"], 1) if mirror else r["x"], r["y"], r["w"], r["d"]) for r in ev["preview"]}
+
+
+def _diff(a, b):
+    keys = set(a) | set(b)
+    return sum(1 for k in keys if a.get(k) != b.get(k)) / len(keys) if keys else 0.0
 
 
 def diversity(evs):
-    """Mean share of rooms whose rectangle differs between pairs of the top 4."""
+    """Mean share of rooms whose rectangle differs between pairs of the top 4. A mirror of another option counts as the
+    same plan (the smaller of the plain and mirrored difference), and so does a roof- or finish-only variant, since only
+    room rectangles are compared (HANDOFF PR 4)."""
     top = evs[:4]
     if len(top) < 2:
         return 0.0
     vals = []
     for i in range(len(top)):
         for j in range(i + 1, len(top)):
-            a, b = _geom(top[i]), _geom(top[j])
-            keys = set(a) | set(b)
-            vals.append(sum(1 for k in keys if a.get(k) != b.get(k)) / len(keys))
+            vals.append(min(_diff(_geom(top[i]), _geom(top[j])), _diff(_geom(top[i], mirror=True), _geom(top[j]))))
     return statistics.mean(vals)
 
 

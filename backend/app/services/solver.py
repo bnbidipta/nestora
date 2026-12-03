@@ -87,6 +87,46 @@ def _adjacent(m, a, b, door=DOOR):
     return adj
 
 
+def _apart(m, a, b, enforce):
+    """a and b share no wall of any length (a corner touch is allowed): an acoustic and privacy buffer."""
+    opts = []
+    for lo, hi in (("x", "w"), ("y", "h")):
+        for p, q in ((a, b), (b, a)):  # a strict gap along this axis
+            g = m.NewBoolVar("")
+            m.Add(p[lo] + p[hi] + 1 <= q[lo]).OnlyEnforceIf(g)
+            opts.append(g)
+    for px, qx in ((a, b), (b, a)):  # or only a corner in common
+        for py, qy in ((a, b), (b, a)):
+            k = m.NewBoolVar("")
+            m.Add(px["x"] + px["w"] <= qx["x"]).OnlyEnforceIf(k)
+            m.Add(py["y"] + py["h"] <= qy["y"]).OnlyEnforceIf(k)
+            opts.append(k)
+    m.AddBoolOr(opts).OnlyEnforceIf(enforce)
+
+
+COURT_MIN_ENV_W = 7.6  # m of buildable width for a 3 m courtyard beside the stair and a habitable room
+CONCEPTS = ("outdoor_room", "privacy")
+
+
+def concept_rooms(concept: Optional[str], strat: Dict[str, Any], env: Dict[str, float], r: Dict[str, Any]):
+    """(mode, extra rooms) for a design concept, or (None, None) when the concept can't apply to this strategy.
+    outdoor_room: an open-to-sky courtyard when the plot is wide enough (rooms above leave it open), else a skylit
+    double-height void over the living room. privacy: no extra rooms (constraints only)."""
+    if concept != "outdoor_room":
+        return (concept, []) if concept in (None, "privacy") else (None, None)
+    first = 1 if strat["stilt"] else 0
+    top = first + strat["floors"] - (0 if strat["stilt"] else 1)
+    if env["width_m"] >= COURT_MIN_ENV_W:
+        rooms = [generator._room("courtyard", "courtyard", first, 1, r)]
+        rooms += [generator._room(f"void_{f}", "void", f, 1, r) for f in range(first + 1, top + 1)]
+        return "courtyard", rooms
+    if top <= first:  # one storey and too narrow for a courtyard: no double height to make
+        return None, None
+    void = generator._room(f"void_{first + 1}", "void", first + 1, 1, r)
+    void.update(min_w=2.0, min_area=4.0)  # a small skylit void still lights the living room and joins the two floors
+    return "void", [void]
+
+
 def _needs(rm, floor_rooms, private=False):
     """Which rooms this one must open onto (any one of them). Private: bedrooms and study only off a passage/lounge;
     the elders' room is always private when its floor has a passage."""
@@ -114,6 +154,10 @@ def _needs(rm, floor_rooms, private=False):
         return of(*CIRC)
     if t in ("porch", "entrance"):
         return of("living", "entrance", "passage")
+    if t == "courtyard":  # the family's outdoor room: entered from the living or dining room
+        return of("living", "dining")
+    if t == "void":  # overlooked from the passage or lounge of the floor it opens on
+        return of(*CIRC)
     return []
 
 
@@ -151,7 +195,7 @@ def preflight(brief: Brief, strat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def solve_ex(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
-             step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None) -> Dict[str, Any]:
+             step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None, concept: Optional[str] = None) -> Dict[str, Any]:
     """The search result with its meaning kept: feasible (with the candidate), infeasible (proved under the encoded
     constraints, with scope), search_limit (time limit, or only some placements tried), busy, or error."""
     pre = preflight(brief, strat)
@@ -161,12 +205,13 @@ def solve_ex(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Opti
         log.warning("solver busy; skipped")
         return {"status": "busy", "candidate": None, "scope": {}, "why": "Another search was running.", "strategy": strat}
     try:
-        private = brief.bedroom_privacy == "private"
+        private = brief.bedroom_privacy == "private" or concept == "privacy"
         # then: floor area shared evenly (lower floors otherwise take what the top floor needs);
-        # last: no privacy rule (too tight for private passages, or the elders' one)
+        # last: no privacy rule (too tight for private passages, or the elders' one); never for the privacy concept
         tries = []
-        for priv, even in ((private, False), (private, True), (None, True)):
-            c = _solve(brief, strat, rng, hint, step_m, resize, priv, even)
+        passes = ((private, False), (private, True)) if concept == "privacy" else ((private, False), (private, True), (None, True))
+        for priv, even in passes:
+            c = _solve(brief, strat, rng, hint, step_m, resize, priv, even, concept)
             if isinstance(c, dict):
                 return {"status": "feasible", "candidate": c, "scope": {}, "why": "", "strategy": strat, "attempts": tries}
             tries.append({"status": c.status, "scope": c.scope, "why": c.why})
@@ -183,14 +228,14 @@ def solve_ex(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Opti
 
 
 def solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
-          step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None) -> Optional[Dict[str, Any]]:
+          step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None, concept: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The candidate, or None (callers that only need a layout); solve_ex says why there is none."""
-    return solve_ex(brief, strat, rng, hint, step_m, resize)["candidate"]
+    return solve_ex(brief, strat, rng, hint, step_m, resize, concept)["candidate"]
 
 
 def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
            step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None,
-           private: Optional[bool] = False, even: bool = False) -> Optional[Dict[str, Any]]:
+           private: Optional[bool] = False, even: bool = False, concept: Optional[str] = None):
     """private: True/False as asked; None = no privacy rule at all (last resort). A guaranteed plan for one strategy, near the generator candidate `hint` (its positions) when given.
     Floors are solved bottom-up: the stair/lift position is chosen on the first floor and fixed above, and each
     upper floor sees the wet rooms below it, so bathrooms can stack."""
@@ -200,7 +245,15 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
     W, D = int(env["width_m"] * S), int(env["depth_m"] * S)
     rooms = generator.program(brief, r, strat["floors"], strat["parking"], strat["stilt"])
     first_living = 1 if strat["stilt"] else 0
-    step = int(S * (step_m if step_m is not None else rng.choice([0, 0, 1.5, 2.5])))
+    mode, extra = concept_rooms(concept, strat, env, r)
+    if extra is None:
+        return _Outcome("infeasible", {"concept": concept}, f"The {concept} concept needs a wider plot or a second storey.")
+    rooms += extra
+    if mode == "void":  # the double-height living room must be big enough to hold the void and still seat the family
+        for rm in rooms:
+            if rm["type"] == "living" and rm["floor"] == first_living:
+                rm["min_w"], rm["min_area"] = max(rm["min_w"], 3.0), max(rm["min_area"], 14.0)
+    step = int(S * (step_m if step_m is not None else 0 if concept else rng.choice([0, 0, 1.5, 2.5])))
     stair_box = pack.stair_box(r)
     hint_pos = {rm["id"]: rm for rm in hint["layout"]["rooms"]} if hint else {}
     cap_left = cap_total = int(W_m * D_m * r["fsi_max"] * S * S)
@@ -226,17 +279,27 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
                     x, y = m.NewIntVar(0, W - w, ""), m.NewIntVar(step, D - h, "")  # behind the upper-floor step: it rises through every floor
                 v = {"x": x, "y": y, "w": m.NewConstant(w), "h": m.NewConstant(h), "area": m.NewConstant(w * h)}
             p_opt = m.NewBoolVar("") if rm["prio"] >= 2 else None  # optional: may be left out; essentials never are
-            if rm["type"] not in ("stair", "lift"):
+            if rm["type"] == "void" and "courtyard" in core:  # open to the sky: the floors above leave the courtyard open
+                v = {k: m.NewConstant(c) for k, c in zip(("x", "y", "w", "h"), core["courtyard"])}
+                v["area"] = m.NewConstant(core["courtyard"][2] * core["courtyard"][3])
+            elif rm["type"] not in ("stair", "lift"):
                 v = _rect(m, W, D, fy0, rm, p_opt)
                 lo_hi = (resize or {}).get(rm["id"])
                 if lo_hi:  # an edit: this room's area must move into [lo, hi] m2
                     for c in (m.Add(v["area"] >= int(lo_hi[0] * S * S)), m.Add(v["area"] <= int(lo_hi[1] * S * S))):
                         if p_opt is not None:
                             c.OnlyEnforceIf(p_opt)
+            if rm["type"] == "void" and mode == "void":  # inside the living room below: a double-height living room
+                lv = next((boxes[x["id"]] for x in rooms if x["type"] == "living" and x["floor"] == f - 1 and x["id"] in boxes), None)
+                if lv:
+                    m.Add(v["x"] >= lv[0])
+                    m.Add(v["x"] + v["w"] <= lv[0] + lv[2])
+                    m.Add(v["y"] >= lv[1])
+                    m.Add(v["y"] + v["h"] <= lv[1] + lv[3])
             vars_[rm["id"]] = v
             present[rm["id"]] = p_opt if p_opt is not None else m.NewConstant(1)
             h0 = hint_pos.get(rm["id"])
-            if h0 and rm["type"] not in ("stair", "lift"):  # warm start from the generator's layout
+            if h0 and rm["type"] not in ("stair", "lift", "void", "courtyard"):  # warm start from the generator's layout
                 for k, val in (("x", h0["x"]), ("y", max(h0["y"] * S, fy0) / S), ("w", h0["w"]), ("h", h0["d"])):
                     m.AddHint(v[k], int(round(val * S)))
 
@@ -269,6 +332,12 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
             xs.append(m.NewOptionalIntervalVar(v["x"], v["w"], ex, p, ""))
             ys.append(m.NewOptionalIntervalVar(v["y"], v["h"], ey, p, ""))
         m.AddNoOverlap2D(xs, ys)
+        if concept == "privacy":  # generations and couples kept apart: no shared walls between their rooms
+            for a_t, b_ts in (("bedroom_elder", ("living", "kitchen", "dining")),
+                              ("bedroom_master", ("bedroom", "bedroom_elder"))):
+                for a in (x for x in fr if x["type"] == a_t):
+                    for b in (x for x in fr if x["type"] in b_ts and x is not a):
+                        _apart(m, vars_[a["id"]], vars_[b["id"]], [present[a["id"]], present[b["id"]]])
         st_, lf_ = (next((x for x in fr if x["type"] == t), None) for t in ("stair", "lift"))
         if st_ and lf_ and "stair" not in core:  # one stair-and-lift core: the lift beside the stair, so upper floors stay compact
             m.Add(_adjacent(m, vars_[st_["id"]], vars_[lf_["id"]], door=int(generator.LIFT_M * S)) == 1)
@@ -428,7 +497,7 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
             to = next((o for o, a in door_links.get(rm["id"], []) if sol.Value(a)), None)
             if to:
                 opens[rm["id"]] = to
-            if rm["type"] in ("stair", "lift"):
+            if rm["type"] in ("stair", "lift", "courtyard"):
                 core.setdefault(rm["type"], boxes[rm["id"]])
         rects[f] = tuple(sol.Value(c) for c in (bx, by, bw, bd))
         used = sum(boxes[x["id"]][2] * boxes[x["id"]][3] for x in fr if x["id"] in boxes and x["type"] not in generator.NON_FSI)
@@ -437,12 +506,16 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
         _grow(boxes, placed_here, rects[f], budget=budget)
         used2 = sum(boxes[x["id"]][2] * boxes[x["id"]][3] for x in placed_here if x["type"] not in generator.NON_FSI)
         # then any room but the stair/lift may close a leftover gap (within its own size cap)
-        _grow(boxes, placed_here, rects[f], budget=max(0, budget - (used2 - used)), types=tuple(t for t in generator.TYPES if t not in ("stair", "lift")))
+        _grow(boxes, placed_here, rects[f], budget=max(0, budget - (used2 - used)), types=tuple(t for t in generator.TYPES if t not in ("stair", "lift", "courtyard", "void")))
         cap_left -= sum(boxes[x["id"]][2] * boxes[x["id"]][3] for x in fr if x["id"] in boxes and x["type"] not in generator.NON_FSI
                         and not (strat["stilt"] and f == 0 and x["type"] != "stair"))
 
-    return _candidate(rooms, boxes, rects, opens, dropped, strat, env, r, step, "private" if private else "open",
-                      hint["arrangement"] if hint else "solver", hint["id"] if hint else None, rng)
+    c = _candidate(rooms, boxes, rects, opens, dropped, strat, env, r, step, "private" if private else "open",
+                   hint["arrangement"] if hint else "solver", hint["id"] if hint else None, rng)
+    if concept:
+        c["layout"]["concept"] = {"id": concept, "mode": mode}
+        c["arrangement"] = f"concept:{concept}" + (f":{mode}" if mode and mode != concept else "")
+    return c
 
 
 def _candidate(rooms, boxes, rects, opens, dropped, strat, env, r, step, privacy, arrangement, parent, rng, engine="solver"):

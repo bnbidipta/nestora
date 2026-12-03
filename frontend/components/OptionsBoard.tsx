@@ -190,6 +190,10 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
         </p>
       )}
       {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
+      <p className="mb-4 text-sm text-ink/80">
+        Want to see two really different ways to live on this plot?{' '}
+        <a href={`/house/${houseId}/two-homes`} className="font-semibold text-terra underline">A home around an outdoor room and a privacy-first home, side by side</a>
+      </p>
       {cmp.length === 2 && (() => {
         const ia = res.options.findIndex((o) => o.id === cmp[0]), ib = res.options.findIndex((o) => o.id === cmp[1]);
         return ia >= 0 && ib >= 0 ? <Compare a={res.options[ia]} b={res.options[ib]} na={ia + 1} nb={ib + 1} onClose={() => setCmp([])} /> : null;
