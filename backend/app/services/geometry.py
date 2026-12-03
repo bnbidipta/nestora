@@ -329,7 +329,8 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
                     if pl:
                         ops.append(Opening(id=f"o{len(ops)}", kind="window", floor=f, wall=w.id, offset_m=pl[0], width_m=pl[1],
                                            height_m=WIN_H, sill_m=WIN_SILL, clear_width_m=pl[1], connects=[rm["id"], None]))
-            elif rm["type"] in WET and outer:
+            elif rm["type"] in WET and outer and (outer[0].faces in s.frontage or outer[0].open_to == "boundary"
+                                                  or outer[0].open_m >= r["court_min_m"]):  # never into a slot between walls
                 pl = _place(outer[0], VENT_W, ops, centre=True)
                 if pl:
                     ops.append(Opening(id=f"o{len(ops)}", kind="vent", floor=f, wall=outer[0].id, offset_m=pl[0], width_m=pl[1],
