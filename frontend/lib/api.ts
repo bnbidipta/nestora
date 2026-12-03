@@ -292,6 +292,17 @@ export const requestPhoto = (houseId: string, image: string) =>
 
 export const dxfUrl = (houseId: string) => `${API_BASE}/api/v1/house/${houseId}/export/dxf`;
 
+/** Downloads an owner-only file (the edit token or sign-in travels in the headers, which a plain link can't send). */
+export async function downloadFile(url: string, filename: string, houseId: string): Promise<void> {
+  const res = await fetchAwake(url, { headers: await authHeaders(houseId) });
+  if (!res.ok) throw new ApiError(`Download failed (${res.status})`, res.status);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
 
 export const requestReview = (houseId: string) =>
   call(`/api/v1/house/${houseId}/review`, { method: 'POST' }, houseId);

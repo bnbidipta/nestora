@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { Download, Printer } from 'lucide-react';
 import Elevation from '@/components/Elevation';
 import PlanThumb from '@/components/PlanThumb';
-import { dxfUrl, getHouse } from '@/lib/api';
+import { downloadFile, dxfUrl, getHouse } from '@/lib/api';
 import { Look } from '@/lib/house3d';
 import { HouseTwin } from '@/lib/twin';
 import { area, useLengthUnit } from '@/lib/units';
@@ -35,7 +35,7 @@ export default function Poster({ params }: { params: { id: string } }) {
       <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
         <h1 className="mr-auto text-xl text-ink">Poster and architect pack</h1>
         <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg bg-card px-3 py-2 text-sm font-semibold text-ink"><Printer className="h-4 w-4" />Print / save as PDF</button>
-        <a href={dxfUrl(twin.house_id)} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm text-ink"><Download className="h-4 w-4" />CAD drawing (DXF)</a>
+        <button type="button" onClick={() => downloadFile(dxfUrl(twin.house_id), `${twin.house_id}.dxf`, twin.house_id).catch(() => {})} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm text-ink"><Download className="h-4 w-4" />CAD drawing (DXF)</button>
         <a href={`data:application/json;charset=utf-8,${encodeURIComponent(brief)}`} download={`nestora-brief-${twin.house_id}.json`} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm text-ink"><Download className="h-4 w-4" />Brief (JSON)</a>
         <Link href={`/house/${twin.house_id}/boq`} className="rounded-lg border border-line px-3 py-2 text-sm text-ink">Cost estimate</Link>
       </div>
