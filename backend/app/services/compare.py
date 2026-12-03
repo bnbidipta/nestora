@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Optional
 from backend.app.models.brief import Brief
 from backend.app.services import generator, geometry, pack, section, solver
 
+TRIES = 3  # solves per concept
+
 TEXT = {
     ("outdoor_room", "courtyard"): (
         "Around a shaded courtyard",
@@ -75,16 +77,22 @@ def build(brief: Brief, evaluate, seed: Optional[int] = None) -> Dict[str, Any]:
     seed = seed if seed is not None else random.randrange(1 << 30)
     out, cands, geos = [], [], []
     for concept in solver.CONCEPTS:
-        for _ in range(30):  # another family's search holds the solver: wait for it rather than report "busy"
-            res = solver.solve_ex(brief, strat, random.Random(f"{seed}:{concept}"), concept=concept)
-            if res["status"] != "busy":
+        c = ev = None
+        for attempt in range(TRIES):  # layouts vary: keep the first that is eligible and meets the brief
+            for _ in range(30):  # another family's search holds the solver: wait for it rather than report "busy"
+                res = solver.solve_ex(brief, strat, random.Random(f"{seed}:{concept}:{attempt}" if attempt else f"{seed}:{concept}"),
+                                      concept=concept)
+                if res["status"] != "busy":
+                    break
+                time.sleep(2)
+            if res["candidate"] is None:
+                continue
+            c, ev = res["candidate"], evaluate(brief, res["candidate"])
+            if ev["eligible"] and ev["meets_brief"]:
                 break
-            time.sleep(2)
-        c = res["candidate"]
         if c is None:
             out.append({"concept": concept, "available": False, "outcome": res["status"], "why": res.get("why", "")})
             continue
-        ev = evaluate(brief, c)
         geo = geometry.build(brief, c)
         mode = c["layout"]["concept"]["mode"] or concept
         feat = next((f for f in geo.features if f.kind in ("courtyard", "void")), None)
