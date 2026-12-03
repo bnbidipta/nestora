@@ -104,7 +104,22 @@ def _apart(m, a, b, enforce):
     m.AddBoolOr(opts).OnlyEnforceIf(enforce)
 
 
+PRIVACY_APART = (("bedroom_elder", ("living", "kitchen", "dining")), ("bedroom_master", ("bedroom", "bedroom_elder")))
+
+
+def _privacy_pairs(fr):
+    return [(a, b) for a_t, b_ts in PRIVACY_APART for a in fr if a["type"] == a_t for b in fr if b["type"] in b_ts and b is not a]
+
+
+def _shares_wall(a, b) -> bool:
+    """Two (x, y, w, h) cell boxes touch along a wall of positive length."""
+    ox = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    oy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return (ox == 0 and oy > 0) or (oy == 0 and ox > 0)
+
+
 COURT_MIN_ENV_W = 7.6  # m of buildable width for a 3 m courtyard beside the stair and a habitable room
+CONCEPT_TIME_X = float(os.environ.get("NESTORA_CONCEPT_TIME_X", 3))  # the comparison runs in the background: more time per floor
 CONCEPTS = ("outdoor_room", "privacy")
 
 
@@ -333,11 +348,8 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
             ys.append(m.NewOptionalIntervalVar(v["y"], v["h"], ey, p, ""))
         m.AddNoOverlap2D(xs, ys)
         if concept == "privacy":  # generations and couples kept apart: no shared walls between their rooms
-            for a_t, b_ts in (("bedroom_elder", ("living", "kitchen", "dining")),
-                              ("bedroom_master", ("bedroom", "bedroom_elder"))):
-                for a in (x for x in fr if x["type"] == a_t):
-                    for b in (x for x in fr if x["type"] in b_ts and x is not a):
-                        _apart(m, vars_[a["id"]], vars_[b["id"]], [present[a["id"]], present[b["id"]]])
+            for a, b in _privacy_pairs(fr):
+                _apart(m, vars_[a["id"]], vars_[b["id"]], [present[a["id"]], present[b["id"]]])
         st_, lf_ = (next((x for x in fr if x["type"] == t), None) for t in ("stair", "lift"))
         if st_ and lf_ and "stair" not in core:  # one stair-and-lift core: the lift beside the stair, so upper floors stay compact
             m.Add(_adjacent(m, vars_[st_["id"]], vars_[lf_["id"]], door=int(generator.LIFT_M * S)) == 1)
@@ -473,7 +485,7 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
         m.Maximize(sum(terms))
 
         sol = cp_model.CpSolver()
-        sol.parameters.max_time_in_seconds = TIME_LIMIT_S
+        sol.parameters.max_time_in_seconds = TIME_LIMIT_S * (CONCEPT_TIME_X if concept else 1)  # concept homes are solved in the background
         sol.parameters.num_workers = WORKERS
         sol.parameters.random_seed = rng.randrange(1000)
         status = sol.Solve(m)
@@ -503,10 +515,16 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
         used = sum(boxes[x["id"]][2] * boxes[x["id"]][3] for x in fr if x["id"] in boxes and x["type"] not in generator.NON_FSI)
         placed_here = [rm for rm in fr if rm["id"] in boxes]
         budget = max(0, cap_left - reserve - used)
+        before_grow = {k: list(v) for k, v in boxes.items()}
         _grow(boxes, placed_here, rects[f], budget=budget)
         used2 = sum(boxes[x["id"]][2] * boxes[x["id"]][3] for x in placed_here if x["type"] not in generator.NON_FSI)
         # then any room but the stair/lift may close a leftover gap (within its own size cap)
         _grow(boxes, placed_here, rects[f], budget=max(0, budget - (used2 - used)), types=tuple(t for t in generator.TYPES if t not in ("stair", "lift", "courtyard", "void")))
+        if concept == "privacy":  # growing into a gap must not undo a privacy buffer: such a pair keeps its solved size
+            for a, b in _privacy_pairs(placed_here):
+                if _shares_wall(boxes[a["id"]], boxes[b["id"]]):
+                    for x in (a, b):
+                        boxes[x["id"]][:] = before_grow[x["id"]]
         cap_left -= sum(boxes[x["id"]][2] * boxes[x["id"]][3] for x in fr if x["id"] in boxes and x["type"] not in generator.NON_FSI
                         and not (strat["stilt"] and f == 0 and x["type"] != "stair"))
 
