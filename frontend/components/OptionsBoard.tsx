@@ -298,7 +298,7 @@ function OptionCard({ o, n, kept, busy, onKeep, onChoose, comparing, onCompare, 
           {s.dropped.length > 0 && <>Left out to fit: {s.dropped.map((d) => d.replace(/_\d+$/, '').replace(/_/g, ' ')).join(', ')}.</>}
         </p>
       )}
-      {o.tradition_relaxed && <p className="mt-1 text-xs text-amber-800">Your strict cultural preferences can&apos;t all be met on this plot; this is the closest code-compliant layout.</p>}
+      {o.tradition_relaxed && <p className="mt-1 text-xs text-amber-800">Your strict cultural preferences can&apos;t all be met on this plot; this is the closest layout that passes our checks.</p>}
       <div className="mt-3 flex gap-2">
         <button type="button" aria-pressed={kept} onClick={onKeep} disabled={busy} aria-label={kept ? 'Liked' : 'Like'}
           className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-4 py-2 text-sm font-semibold ${kept ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-line bg-card text-ink hover:border-muted/50'}`}>

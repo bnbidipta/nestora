@@ -342,6 +342,41 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
     return geo
 
 
+def avoid_columns(geo: Geometry, columns) -> int:
+    """Slide each door and window along its wall so no column (x, y, half-size in m) stands in it; an opening with no
+    clear stretch long enough stays put (the coordination pass reports it). Returns how many moved."""
+    walls = {w.id: w for w in geo.walls}
+    moved = 0
+    for o in geo.openings:
+        w = walls[o.wall]
+        L = _length(w)
+        if L < 1e-6:
+            continue
+        ux, uy = (w.x1 - w.x0) / L, (w.y1 - w.y0) / L
+        blocks = []
+        for cx, cy, half in columns:
+            off = abs((cx - w.x0) * uy - (cy - w.y0) * ux)
+            t = (cx - w.x0) * ux + (cy - w.y0) * uy
+            if off <= half + 0.05 and -half < t < L + half:
+                blocks.append((t - half - 0.02, t + half + 0.02))
+        if not any(a < o.offset_m + o.width_m and b > o.offset_m for a, b in blocks):
+            continue
+        taken = sorted(blocks + [(x.offset_m - 0.2, x.offset_m + x.width_m + 0.2) for x in geo.openings if x.wall == o.wall and x is not o])
+        free, pos = [], 0.0
+        for a, b in taken:
+            if a > pos:
+                free.append((pos, a))
+            pos = max(pos, b)
+        if L > pos:
+            free.append((pos, L))
+        fits = [(a, b) for a, b in free if b - a >= o.width_m - 1e-6]
+        if fits:
+            a, b = min(fits, key=lambda ab: min(abs(ab[0] - o.offset_m), abs(ab[1] - o.width_m - o.offset_m)))
+            o.offset_m = round(min(max(o.offset_m, a), b - o.width_m), 3)
+            moved += 1
+    return moved
+
+
 def _linked_to_street(ops: List[Opening], f: int) -> set:
     """Spaces on floor f already joined to the street by a front door and archways."""
     seen, todo = set(), [o.connects[0] for o in ops if o.floor == f and o.connects[1] is None]

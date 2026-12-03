@@ -227,6 +227,7 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
     geo = geometry.build(brief, cand, revision=twin.metadata.get("design_revision", 0))
     twin.floors = build_floors(brief, cand, geo)
     twin.structure = build_structure(brief, cand)
+    geometry.avoid_columns(geo, [(c.x * FT, c.y * FT, max(c.size_mm, c.size_y_mm or c.size_mm) / 2000) for c in twin.structure.columns])
     if (twin.metadata.get("chosen_candidate") or {}).get("id") != cand.get("id"):
         twin.structural_design = {}  # the frame designed for another layout says nothing about this one
     twin.geometry = geo
@@ -253,7 +254,6 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
         "pack_verified": r["verified"], "boq": boq, "candidate_id": cand["id"], "strategy": cand["strategy"],
         "dropped_rooms": cand["layout"]["dropped"], "brief": brief.model_dump(), "corner": r.get("corner"),
     })
-    refresh_checks(twin, brief, cand)
     decisions = [
         {"field": "setbacks", "value": f"{r['setback_front_m']}/{r['setback_side_m']}/{r['setback_rear_m']} m", "source": "pack", "rule": r["setback_source"],
          "reason": f"Plot {twin.plot.plot_area_sqft * SQFT:.0f} m² → buildable {env['width_m']:.2f} × {env['depth_m']:.2f} m."},
@@ -296,6 +296,9 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
                           "reason": "These optional rooms didn't fit at code-minimum sizes."})
     if engines:  # skipped while scoring candidates; run for the chosen design
         run_engines(twin, brief, st, boq)
+    else:
+        twin.mep_routes = {}
+    refresh_checks(twin, brief, cand)  # after the services are routed: the coordination pass reads them
     twin.metadata["decisions"] = decisions
     return decisions
 
@@ -307,7 +310,9 @@ def refresh_checks(twin: HouseTwin, brief: Brief, cand: Dict[str, Any]) -> None:
         return
     twin.geometry.stairs = geometry.stairs(cand["layout"]["rooms"], cand["rules"], twin.structural_design or None)
     pk = requirements.parking(brief, cand, twin) if brief.parking == "car" else None
+    from backend.app.services import coordination
     twin.checks = checks.evaluate(twin.geometry, cand["rules"], brief, generator.built_up_m2(cand["layout"]), pk)
+    twin.checks += coordination.evaluate(twin, brief)
     twin.metadata["evaluation"] = {"revision": twin.geometry.revision, "rules_version": twin.geometry.rules_version,
                                    "basis": basis(twin), "summary": checks.summary(twin.checks)}
 

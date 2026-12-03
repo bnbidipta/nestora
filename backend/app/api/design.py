@@ -191,15 +191,19 @@ class ReviewIn(BaseModel):
     scope: str = Field(min_length=3, max_length=200)  # what was checked, e.g. "architecture: openings, stairs, routes"
     note: str = Field(default="", max_length=2000)
     reference: str = Field(default="", max_length=120)  # an approval number, a report id
+    disciplines: List[Literal["architecture", "structure", "electrical", "plumbing", "cost"]] = Field(default_factory=list)
 
 
 @router.get("/house/{house_id}/checks")
 def get_checks(house_id: str):
     """Rule results measured on the current geometry, the revision and rule version they belong to, and the review
     records (current only while the reviewed site, geometry and rules are unchanged)."""
+    from backend.app.services import evidence
     twin = _twin(house_id)
+    revs = orchestrator.reviews(twin)
+    ev = evidence.build(twin, orchestrator.brief_of(twin), revs) if twin.metadata.get("brief") else {}
     return {"evaluation": twin.metadata.get("evaluation"), "results": [c.model_dump() for c in twin.checks],
-            "reviews": orchestrator.reviews(twin)}
+            "reviews": revs, "evidence": ev, "claims": evidence.claims(twin, ev) if ev else None}
 
 
 @router.post("/house/{house_id}/reviews")
@@ -208,7 +212,8 @@ def add_review(house_id: str, body: ReviewIn, user: Optional[str] = Depends(requ
     if not user or user not in PROS:
         raise HTTPException(status_code=403, detail="Only verified architects and engineers can record a review.")
     try:
-        return orchestrator.add_review(house_id, body.kind, user, body.scope.strip(), body.note.strip(), body.reference.strip())
+        return orchestrator.add_review(house_id, body.kind, user, body.scope.strip(), body.note.strip(), body.reference.strip(),
+                                       body.disciplines)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
@@ -586,11 +591,17 @@ def _dxf(twin, name: str, anonymous: bool = False):
     def text(layer, x, y, h, s):
         ents.extend(["0", "TEXT", "8", layer, "10", f"{x:.3f}", "20", f"{y:.3f}", "40", f"{h:.2f}", "1", s[:60]])
 
+    # what this drawing may claim: revision, date, site inputs, checked scope, and each discipline's evidence
+    from backend.app.services import evidence
+    if md.get("brief"):
+        claim = evidence.claims(twin, evidence.build(twin, Brief(**md["brief"]), [] if anonymous else orchestrator.reviews(twin)))
+        for k, ln in enumerate(claim["lines"]):
+            text("CLAIMS", 0, pd + 2.6 + 0.45 * (len(claim["lines"]) - k), 0.3, ln)
     for i, fl in enumerate(twin.floors):
         ox = i * (pw + 3)
         rect("PLOT", ox, 0, pw, pd)
         rect("SETBACK", ox + sx, sy, md.get("envelope_width_ft", 0) * FT, md.get("envelope_depth_ft", 0) * FT)
-        text("LABELS", ox, -1.2, 0.5, f"FLOOR {fl.floor_no}  (concept, not for construction)")
+        text("LABELS", ox, -1.2, 0.5, f"FLOOR {fl.floor_no}")
         if i == 0 and not anonymous:
             req = md.get("requirements") or {}
             unmet = req.get("unmet_required") or []

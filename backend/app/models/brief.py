@@ -75,6 +75,8 @@ class Brief(BaseModel):
     # they finally saved) and, on the options board, their keep/discard rounds
     consent_training: bool = False
     extracted: Dict[str, object] = Field(default_factory=dict, max_length=60)
+    # the road sewer's invert depth below the road at the connection (m), from a survey or the utility; None: not known
+    sewer_invert_m: Optional[float] = Field(default=None, ge=0, le=8)
     sewer_available: bool = True  # municipal sewer at the road; otherwise a septic tank and soak pit (IS 2470)
     soil_sbc_kn_m2: Optional[float] = Field(default=None, ge=50, le=1000)  # from a soil test report; None = assume weakest
     # code values changed by a verified professional: {rule: {value, reason, by}}; set only through the overrides API
