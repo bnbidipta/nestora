@@ -54,7 +54,7 @@ def test_full_flow():
 
     r = _choose(hid, auth, ids[0])
     assert r["status"] == "ready", r["judge_summary"]
-    twin = client.get(f"/api/v1/house/{hid}").json()["data"]
+    twin = client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]
     elder = [x for f in twin["floors"] for x in f["rooms"] if x["name"] == "bedroom_elder"]
     assert elder and twin["floors"][0]["rooms"] and any(x["name"] == "bedroom_elder" for x in twin["floors"][0]["rooms"])
     assert twin["metadata"]["boq"]["tiers"]["standard"]["expected"]["total"] > 0
@@ -65,13 +65,13 @@ def test_full_flow():
     # the full structural design runs in the background after each change; the newest run wins
     import time
     for _ in range(120):
-        md = client.get(f"/api/v1/house/{hid}").json()["data"]
+        md = client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]
         if md["metadata"]["structure_check"]["status"] != "running":
             break
         time.sleep(1)
     assert md["metadata"]["structure_check"]["status"] == "done" and md["structural_design"]["status"] == "done"
 
-    dxf = client.get(f"/api/v1/house/{hid}/export/dxf")
+    dxf = client.get(f"/api/v1/house/{hid}/export/dxf", headers=auth)
     assert dxf.status_code == 200 and "ENTITIES" in dxf.text and "bedroom_elder" in dxf.text and "S_BEAMS" in dxf.text
 
 
@@ -124,7 +124,7 @@ def test_what_if_preview_then_keep():
     assert any(p["t"] == "study" for p in w["preview"])  # reported only when the geometry has one
     r = client.post(f"/api/v1/house/{hid}/whatif", json={"change": "study", "apply": True, "preview_id": w["preview_id"]}, headers=auth)
     assert r.status_code == 200 and r.json()["status"] in ("ready", "needs_review")
-    twin = client.get(f"/api/v1/house/{hid}").json()["data"]
+    twin = client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]
     assert any(rm["type"] == "study" for f in twin["floors"] for rm in f["rooms"])
     assert twin["metadata"]["brief"]["wfh_people"] == 1  # the applied change is now the brief
 
@@ -142,7 +142,7 @@ def test_family_vote_and_versions():
     assert client.get(f"/api/v1/house/{hid}/votes", headers=auth).json()["people"] == 1
     _choose(hid, auth, opts[0]["id"])
     assert client.post(f"/api/v1/house/{hid}/edit", json={"action": "mirror"}, headers=auth).status_code == 200
-    vs = client.get(f"/api/v1/house/{hid}/versions").json()["versions"]
+    vs = client.get(f"/api/v1/house/{hid}/versions", headers=auth).json()["versions"]
     assert len(vs) == 1
     assert client.post(f"/api/v1/house/{hid}/versions/0/restore", headers=auth).status_code == 200
 
@@ -153,8 +153,8 @@ def test_vote_state_not_public():
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
     tok = client.post(f"/api/v1/house/{hid}/vote-link", headers=auth).json()["token"]
     client.post(f"/api/v1/house/{hid}/vote", json={"token": tok, "voter": "browser-secret1", "name": "Amma", "likes": [opts[0]["id"]]})
-    body = client.get(f"/api/v1/house/{hid}").text
-    assert "vote" not in client.get(f"/api/v1/house/{hid}").json()["data"]["metadata"] and "browser-secret1" not in body
+    body = client.get(f"/api/v1/house/{hid}", headers=auth).text
+    assert "vote" not in client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]["metadata"] and "browser-secret1" not in body
 
 
 def test_exterior_choices_and_text():
@@ -164,7 +164,7 @@ def test_exterior_choices_and_text():
     _choose(hid, auth, opts[0]["id"])
     r = client.post(f"/api/v1/house/{hid}/exterior", json={"choices": {"railing": "glass", "window": "nope"}, "text": "exposed brick walls"}, headers=auth)
     assert r.status_code == 200, r.text
-    ex = client.get(f"/api/v1/house/{hid}").json()["data"]["metadata"]["look"]["exterior"]
+    ex = client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]["metadata"]["look"]["exterior"]
     assert ex["railing"] == "glass" and ex["wall"][0] == "exposed_brick" and ex["window"] != "nope"
 
 
@@ -173,10 +173,10 @@ def test_render_queued_and_requeued_on_change():
     client.post(f"/api/v1/house/{hid}/brief", json=BRIEF, headers=auth)
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
     _choose(hid, auth, opts[0]["id"])
-    r1 = client.get(f"/api/v1/house/{hid}").json()["data"]["metadata"]["render"]
+    r1 = client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]["metadata"]["render"]
     assert r1["status"] == "queued" and r1["key"]
     client.post(f"/api/v1/house/{hid}/exterior", json={"choices": {"railing": "glass"}}, headers=auth)
-    r2 = client.get(f"/api/v1/house/{hid}").json()["data"]["metadata"]["render"]
+    r2 = client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]["metadata"]["render"]
     assert r2["status"] == "queued" and r2["key"] != r1["key"]  # a changed look needs a new photo
 
 
@@ -193,7 +193,7 @@ def test_photo_request_falls_back_to_queue_without_gpu():
     assert client.post(f"/api/v1/house/{hid}/photo", json={"image": "data:image/png;base64,bm90IGEgcG5n"}, headers=auth).status_code == 422
     r = client.post(f"/api/v1/house/{hid}/photo", json={"image": img}, headers=auth)
     assert r.status_code == 200
-    render = client.get(f"/api/v1/house/{hid}").json()["data"]["metadata"]["render"]
+    render = client.get(f"/api/v1/house/{hid}", headers=auth).json()["data"]["metadata"]["render"]
     assert render["status"] == "queued" and render.get("fallback")  # no GPU configured in tests -> Kaggle queue
 
 

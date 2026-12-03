@@ -48,9 +48,10 @@ def create_house(initial_data: Optional[Dict[str, Any]] = None):
 
 
 @router.get("/{house_id}", response_model=Dict[str, Any])
-def get_house(house_id: str):
+def get_house(house_id: str, _u: Optional[str] = Depends(require_edit)):
     """
-    Retrieves the Single Source of Truth House Twin.
+    The House Twin, for its owner only (the signed-in owner or the holder of the edit token): a house carries the
+    family's brief, plot and site facts. Family vote links get a minimal view of the options instead (/vote).
     """
     twin = HouseTwinRepository.get(house_id)
     if not twin:

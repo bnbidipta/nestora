@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { Box, ChevronRight, Home, Copy, Download, FlipHorizontal, Info, Layers, Lightbulb, Minus, Palette, Plus, Printer, Ruler, Share2, ShieldCheck, Sofa, Sun, Volume2, Zap } from 'lucide-react';
 import { LayerMode, Legend, Overlay, RoomDetail, SunPath, roomFill } from '@/components/ModeLayers';
 import { HouseTwin, getJudge, builtUpSqft } from '@/lib/twin';
-import { canEditLocally, dxfUrl, editHouse, getHouse } from '@/lib/api';
+import { canEditLocally, downloadFile, dxfUrl, editHouse, getHouse } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 import { track } from '@/lib/analytics';
 import { area, len, lenShort, loadRegional, plotArea, useLengthUnit } from '@/lib/units';
@@ -323,7 +323,7 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
 
         <div className="mt-5 grid grid-cols-2 gap-2 border-t border-line/80 pt-4 sm:grid-cols-4 print:hidden">
           {canEdit && <button type="button" disabled={busy} onClick={() => edit('mirror')} className="col-span-2 flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><FlipHorizontal className="h-3.5 w-3.5" />Mirror the plan</button>}
-          <a href={dxfUrl(twin.house_id)} onClick={() => track('export', { format: 'dxf' })} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Download className="h-3.5 w-3.5" />DXF (CAD)</a>
+          <button type="button" onClick={() => { track('export', { format: 'dxf' }); downloadFile(dxfUrl(twin.house_id), `${twin.house_id}.dxf`, twin.house_id).catch(() => {}); }} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Download className="h-3.5 w-3.5" />DXF (CAD)</button>
           <button type="button" onClick={() => { track('export', { format: 'pdf' }); window.print(); }} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Printer className="h-3.5 w-3.5" />PDF / print</button>
           <a href={`https://wa.me/?text=${encodeURIComponent('My Nestora house concept: ' + (typeof window !== 'undefined' ? window.location.href.split('?')[0] : ''))}`} target="_blank" rel="noopener noreferrer"
             onClick={() => track('design_shared', { via: 'whatsapp' })} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Share2 className="h-3.5 w-3.5" />WhatsApp</a>

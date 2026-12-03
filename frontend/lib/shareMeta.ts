@@ -7,6 +7,7 @@ const words = (s?: string) => (s ? s.replace(/_/g, ' ').replace(/\b\w/g, (c) => 
 export async function houseMeta(id: string, prefix = ''): Promise<Metadata> {
   try {  // the free backend may be asleep: give up after 4 s and use the brand image
     const r = await fetch(`${API}/api/v1/house/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(4000), next: { revalidate: 300 } });
+    if (!r.ok) throw new Error('private');  // houses are owner-only: a shared link gets the generic preview
     const t = (await r.json()).data;
     const md = t?.metadata ?? {};
     const style = words(md.look?.style);

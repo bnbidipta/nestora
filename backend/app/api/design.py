@@ -195,7 +195,7 @@ class ReviewIn(BaseModel):
 
 
 @router.get("/house/{house_id}/checks")
-def get_checks(house_id: str):
+def get_checks(house_id: str, _u: Optional[str] = Depends(require_edit)):
     """Rule results measured on the current geometry, the revision and rule version they belong to, and the review
     records (current only while the reviewed site, geometry and rules are unchanged)."""
     from backend.app.services import evidence
@@ -565,7 +565,7 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
 
 
 @router.get("/house/{house_id}/export/dxf")
-def export_dxf(house_id: str):
+def export_dxf(house_id: str, _u: Optional[str] = Depends(require_edit)):
     """AutoCAD R12 DXF in metres: plot, setback line, rooms with labels, columns. Floors side by side."""
     return _dxf(_twin(house_id), house_id)
 
@@ -708,7 +708,7 @@ def start_compare(house_id: str, tasks: BackgroundTasks, seed: Optional[int] = N
 
 
 @router.get("/house/{house_id}/compare")
-def get_compare(house_id: str):
+def get_compare(house_id: str, _u: Optional[str] = Depends(require_edit)):
     md = _twin(house_id).metadata
     return {**(md.get("compare") or {"status": "none"}), "verdicts": md.get("verdicts", [])}
 
@@ -722,7 +722,7 @@ def add_verdict(house_id: str, cand_id: str, body: VerdictIn, _u: Optional[str] 
 
 
 @router.get("/house/{house_id}/compare/{cand_id}/dxf")
-def compare_dxf(house_id: str, cand_id: str, anonymous: bool = True):
+def compare_dxf(house_id: str, cand_id: str, anonymous: bool = True, _u: Optional[str] = Depends(require_edit)):
     """One compared option's plans and section, anonymised by default for architects' review."""
     twin = _twin(house_id)
     cand = next((c for c in twin.metadata.get("compare_candidates", []) if c["id"] == cand_id), None)

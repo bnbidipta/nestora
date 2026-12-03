@@ -10,6 +10,7 @@ import os
 import logging
 
 from backend.app.services import pack
+from backend.app.services.repository import RevisionConflict
 from backend.app.api import house, swipe, design, family
 
 # Configure logging
@@ -54,6 +55,13 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RevisionConflict)
+async def revision_conflict(request: Request, exc: RevisionConflict):
+    """Someone (or a background job) changed the house after this request read it: nothing was saved."""
+    return JSONResponse(status_code=409, content={"detail": {"message": "This house changed while you were working. Reload and try again.",
+                                                             "scope": "revision_conflict", "revision": exc.current}})
 
 
 @app.exception_handler(pack.UnsupportedCity)

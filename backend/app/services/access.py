@@ -40,7 +40,7 @@ def require_edit(
     authorization: Optional[str] = Header(default=None),
     x_edit_token: Optional[str] = Header(default=None),
 ) -> Optional[str]:
-    """FastAPI dependency for write endpoints. Returns the caller's user id (or None)."""
+    """FastAPI dependency for owner-only endpoints (every write and every full read). Returns the caller's user id (or None)."""
     try:
         access = HouseTwinRepository.get_access(house_id)
     except ValueError:
@@ -52,12 +52,12 @@ def require_edit(
         return user_id  # file mode
     if access.get("owner_id"):
         if user_id != access["owner_id"]:
-            raise HTTPException(status_code=403, detail="Only the owner can change this house.")
+            raise HTTPException(status_code=403, detail="Only the owner can open or change this house.")
         return user_id
     token_hash = access.get("edit_token_hash")
     if token_hash and x_edit_token and hmac.compare_digest(hash_token(x_edit_token), token_hash):
         return user_id
-    raise HTTPException(status_code=403, detail="You don't have permission to change this house.")
+    raise HTTPException(status_code=403, detail="You don't have access to this house.")
 
 
 # ponytail: in-memory per-IP sliding window, per process. Move to Redis/Upstash if we run several instances.
