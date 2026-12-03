@@ -16,6 +16,11 @@ class Brief(BaseModel):
     road_width_m: float = Field(default=9, ge=3, le=60)
     facing: Literal["N", "E", "S", "W"] = "E"
     corner_plot: bool = False
+    corner_side: Optional[Literal["left", "right"]] = None  # which side (seen from the road) is the second road; None = right
+    # what lies beyond each non-road boundary (affects windows that face it); unknown until surveyed
+    neighbours: Dict[Literal["left", "right", "rear"], Literal["open", "building", "unknown"]] = Field(default_factory=dict)
+    ground_level_m: Optional[float] = Field(default=None, ge=-3, le=3)  # plot ground above the road crown; None = assumed level
+    surveyed: bool = False  # plot dimensions, gate and levels come from a site survey
     soil: Literal["black_cotton", "red_soil", "hard_rock", "coastal"] = "black_cotton"
     floors_wanted: int = Field(default=2, ge=1, le=5)  # capped later by what the plot's rules allow
     parking: Literal["none", "two_wheeler", "car"] = "two_wheeler"

@@ -1,4 +1,4 @@
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -157,6 +157,108 @@ class SwipeRecord(BaseModel):
     dwell_ms: int
 
 
+# ---- explicit geometry (PR 3). Metres, envelope frame: x from the left setback line, y from the front setback line.
+
+class SiteFacts(BaseModel):
+    units: Literal["m"] = "m"
+    plot_m: List[float] = Field(description="plot width along the frontage, depth")
+    boundary: List[List[float]] = Field(description="plot corners in the envelope frame")
+    setbacks_m: Dict[str, float] = Field(description="front, rear, left, right")
+    frontage: List[str] = Field(description="plot edges on a road: front, and left/right on a corner plot")
+    road_width_m: float
+    corner: Optional[str] = None
+    orientation: str
+    levels_m: Dict[str, float] = Field(description="road, ground (plot), finished floor of the lowest storey")
+    neighbours: Dict[str, str] = Field(default_factory=dict, description="edge -> road, open, building or unknown")
+    surveyed: bool = False
+    sources: Dict[str, str] = Field(default_factory=dict, description="fact -> user, default or site")
+    assumptions: List[str] = Field(default_factory=list)
+
+
+class Space(BaseModel):
+    id: str
+    type: str
+    floor: int
+    x: float
+    y: float
+    w: float
+    d: float
+    level_m: float = Field(description="finished floor level above the road")
+
+
+class Wall(BaseModel):
+    id: str
+    floor: int
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    thickness_m: float
+    sides: List[Optional[str]] = Field(description="space on the low side and on the high side of the line; None = outside")
+    kind: Literal["wall", "parapet", "open"] = "wall"
+    faces: Optional[str] = Field(None, description="for an outside wall: front, rear, left or right")
+    open_m: Optional[float] = Field(None, description="for an outside wall: free distance before the boundary or own building")
+    open_to: Optional[str] = Field(None, description="what ends that distance: boundary, or the space id of own building")
+
+
+class Opening(BaseModel):
+    id: str
+    kind: Literal["door", "archway", "window", "vent"]
+    floor: int
+    wall: str
+    offset_m: float = Field(description="from the wall's start point")
+    width_m: float
+    height_m: float
+    sill_m: float = 0.0
+    clear_width_m: float
+    connects: List[Optional[str]] = Field(description="the two spaces; None = outside")
+    swing_into: Optional[str] = None
+    threshold_mm: int = 0
+    from_hint: bool = Field(False, description="placed where the plan solver's opens_to said")
+
+
+class StairFlight(BaseModel):
+    risers: int
+    rise_mm: float
+    tread_mm: float
+    width_m: float
+    run_m: float
+
+
+class Stair(BaseModel):
+    id: str
+    space: str
+    from_floor: int
+    to_floor: int
+    axis: Literal["x", "y"]
+    flights: List[StairFlight]
+    landing_depth_m: Optional[float] = Field(None, description="None: no modelled landing (unknown)")
+    headroom_m: Optional[float] = Field(None, description="None: overhead structure not modelled (unknown)")
+    headroom_note: str = ""
+
+
+class Geometry(BaseModel):
+    revision: int = 0
+    rules_version: str = ""
+    site: SiteFacts
+    spaces: List[Space] = Field(default_factory=list)
+    walls: List[Wall] = Field(default_factory=list)
+    openings: List[Opening] = Field(default_factory=list)
+    stairs: List[Stair] = Field(default_factory=list)
+
+
+class RuleResult(BaseModel):
+    rule: str
+    element: str
+    status: Literal["pass", "fail", "unknown", "not_applicable"]
+    measured: Any = None
+    required: Any = None
+    unit: str = ""
+    source: str = ""
+    evidence: bool = Field(description="True when the measurement comes from modelled geometry or surveyed data")
+    reason: str = ""
+
+
 class HouseTwin(BaseModel):
     """
     House Twin JSON - Single Source of Truth for Nestora.
@@ -185,4 +287,7 @@ class HouseTwin(BaseModel):
     suggestions: List[Dict[str, Any]] = Field(default_factory=list)
     # full structural design (engines/structure.py), filled in the background after each design change
     structural_design: Dict[str, Any] = Field(default_factory=dict)
+    # explicit site, walls, openings and stairs, and the machine-readable rule results checked against them (PR 3)
+    geometry: Optional[Geometry] = None
+    checks: List[RuleResult] = Field(default_factory=list)
     metadata: Dict[str, Any] = Field(default_factory=dict)

@@ -15,7 +15,8 @@
           "verified": false,
           "confidence": "high",
           "notes": "On roads < 9m in suburbs, only base Zonal FSI is permitted; no additional premium FSI or TDR is granted."
-        }
+        },
+        "road_width_min_m": 0.0
       },
       {
         "road_width_max_m": 12.0,
@@ -26,7 +27,8 @@
           "verified": false,
           "confidence": "high",
           "notes": "Base FSI 1.0 + max 0.50 Premium FSI + max 0.50 TDR on roads >= 9m and < 12m."
-        }
+        },
+        "road_width_min_m": 9.0
       },
       {
         "road_width_max_m": 18.0,
@@ -37,7 +39,8 @@
           "verified": false,
           "confidence": "high",
           "notes": "Base FSI 1.0 + max 0.50 Premium FSI + max 0.70 TDR on roads >= 12m and < 18m."
-        }
+        },
+        "road_width_min_m": 12.0
       }
     ],
     "island_city_base_fsi": {
@@ -48,7 +51,23 @@
       "confidence": "high",
       "notes": "Base Zonal FSI for Island City is 1.33; most self-build independent plots are in Suburban Mumbai."
     },
-    "premium_fsi_note": "Premium FSI is subject to payment of premium at 50% of Ready Reckoner Rate (RRR) per DCPR 2034 Reg 30(2). TDR utilization must adhere to Regulation 32."
+    "premium_fsi_note": "Premium FSI is subject to payment of premium at 50% of Ready Reckoner Rate (RRR) per DCPR 2034 Reg 30(2). TDR utilization must adhere to Regulation 32.",
+    "allowances": [
+      {
+        "kind": "premium",
+        "fsi": 0.5,
+        "requires": "payment of premium (50% of Ready Reckoner Rate)",
+        "source": "DCPR 2034, Reg. 30(2)",
+        "verified": false
+      },
+      {
+        "kind": "tdr",
+        "fsi_upto": 0.7,
+        "requires": "purchase of TDR",
+        "source": "DCPR 2034, Reg. 32",
+        "verified": false
+      }
+    ]
   },
   "setbacks": {
     "by_plot_and_road": [
@@ -78,11 +97,13 @@
           "verified": false,
           "confidence": "high",
           "notes": "Minimum rear open space for low-rise structures up to 10m height."
-        }
+        },
+        "plot_area_min_m2": 0.0,
+        "road_width_min_m": 0.0
       },
       {
         "plot_area_max_m2": 250.0,
-        "road_width_max_m": 9.0,
+        "road_width_max_m": 1000.0,
         "front": {
           "value": 3.0,
           "unit": "m",
@@ -106,7 +127,9 @@
           "verified": false,
           "confidence": "high",
           "notes": "Rear open space for residential buildings up to 10m height on plots <= 250 sqm."
-        }
+        },
+        "plot_area_min_m2": 0.0,
+        "road_width_min_m": 0.0
       },
       {
         "plot_area_max_m2": 500.0,
@@ -134,9 +157,19 @@
           "verified": false,
           "confidence": "high",
           "notes": "Rear open space for low-rise residential on plots > 250 sqm."
-        }
+        },
+        "plot_area_min_m2": 250.0,
+        "road_width_min_m": 9.0
       }
-    ]
+    ],
+    "corner_plot": {
+      "value": "front",
+      "unit": "rule",
+      "source": "DCPR 2034, Reg. 41 (marginal open space on each abutting road; draft reading)",
+      "verified": false,
+      "confidence": "low",
+      "notes": "On a corner plot the side on the second road takes the front setback. Needs a local architect's confirmation."
+    }
   },
   "max_height": {
     "value": 10.0,
@@ -285,7 +318,10 @@
       "notes": "Tenements <= 100 sqm require 1 scooter/two-wheeler space; tenements > 100 sqm require 1 car parking space (2.5m x 5.0m)."
     },
     "car_stall_size_m": {
-      "value": [2.5, 5.0],
+      "value": [
+        2.5,
+        5.0
+      ],
       "unit": "m",
       "source": "DCPR 2034, Reg. 44(1)",
       "verified": false,
@@ -374,5 +410,6 @@
     "Does MCGM currently permit Fungible Compensatory Area (FCA) of 35% on residential independent houses on payment of premium, and is it viable on narrow access roads (< 9m)?",
     "What is the exact boundary line setback requirement when a plot abuts a DP-designated proposed road widening reservation (Road Line under MMC Act Section 297)?",
     "Does the local ward require a rainwater harvesting completion certificate as a mandatory precondition for water connection on plots <= 250 sqm?"
-  ]
+  ],
+  "bands_note": "Bands are half-open: a row covers plot_area_min_m2 < area <= plot_area_max_m2 and road_width_min_m <= road < road_width_max_m (the drafts' interval wording: 'roads < 9 m', 'roads >= 9 m and < 12 m'). First matching row wins. A plot with no matching row gets the nearest row, reported as an assumption."
 }

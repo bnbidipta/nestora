@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 import os
 import logging
 
+from backend.app.services import pack
 from backend.app.api import house, swipe, design, family
 
 # Configure logging
@@ -53,6 +54,12 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(pack.UnsupportedCity)
+async def unsupported_city(request: Request, exc: pack.UnsupportedCity):
+    """A brief for a city without a rule pack is kept (waitlist) but never designed with another city's rules."""
+    return JSONResponse(status_code=422, content={"detail": exc.detail()})
 
 
 # Global Exception Handler (No raw stack trace leakage to client)

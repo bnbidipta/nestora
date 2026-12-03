@@ -32,11 +32,16 @@ class JudgeResult:
         return {"pass": self.passed, "failures": self.failures, "warnings": self.warnings}
 
 
+GEOM_FAIL = ("door.width", "route.elder", "route.egress", "vent.exposure", "stair.riser", "stair.tread", "stair.width",
+             "stair.landing", "stair.headroom")
+GEOM_WARN = ("route.guest_wc",)  # route.every_space and vent.area: the route screen and B_VENTILATION already say it
+
+
 def _rules(twin: HouseTwin) -> Dict[str, Any]:
     p = twin.plot
     road_m = twin.metadata.get("road_width_m", p.road_width_ft * FT)
     return pack.rules(p.plot_width_ft * FT, p.plot_depth_ft * FT, road_m, twin.metadata.get("city", "mumbai"),
-                      (twin.metadata.get("brief") or {}).get("overrides"))
+                      (twin.metadata.get("brief") or {}).get("overrides"), twin.metadata.get("corner"))
 
 
 def _kind(name: str, rtype: str = None) -> str:
@@ -196,6 +201,12 @@ class JudgeService:
             result.add_failure("B_STAIR_WIDTH", f"Stair width {stair_w} mm is under {r['stair_min_width_m'] * 1000:.0f} mm.")
         if md.get("toilet_under_stair", False):
             result.add_failure("B_TOILET_UNDER_STAIR", "A toilet under the stair is not allowed (NBC 2016 headroom/ventilation).")
+        # measured on placed doors, windows and stairs (services/checks.py); unknowns stay in the twin's checks
+        for c in twin.checks:
+            if c.status == "fail" and c.rule in GEOM_FAIL:
+                result.add_failure("G_" + c.rule.upper().replace(".", "_"), f"{c.element}: {c.reason or f'{c.measured} vs {c.required} {c.unit}'}")
+            elif c.status == "fail" and c.rule in GEOM_WARN:
+                result.add_warning("G_" + c.rule.upper().replace(".", "_"), f"{c.element}: {c.reason}")
         if md.get("toilet_shares_puja_wall", False):
             result.add_warning("B_TOILET_PUJA_WALL", "A toilet shares a wall with the puja room (tradition, not law).")
 

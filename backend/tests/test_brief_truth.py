@@ -171,7 +171,9 @@ def test_compromised_library_plan_does_not_hide_an_exact_solver_result(monkeypat
     report = {}
     out = orchestrator._solved(b, {}, [], seed=0, report=report)
     assert any(a["source"] == "solver" and a.get("asked") for a in report["attempts"])
-    assert any(e["meets_brief"] and e["eligible"] for _, e in out)
+    assert any(e["meets_brief"] and e["eligible"] for _, e in out), (
+        report["attempts"], [(e["meets_brief"], e["eligible"], e["route_blocked"], e["unmet_required"],
+                              [f["message"] for f in e["judge"]["failures"]]) for _, e in out])
 
 
 def _new_house(brief_json):
@@ -200,6 +202,7 @@ def test_what_if_apply_is_bound_to_its_base_and_idempotent():
     r = client.post(f"/api/v1/house/{hid}/whatif", json={"change": "study", "apply": True, "preview_id": w["preview_id"]}, headers=auth)
     assert r.status_code == 409
     w = client.post(f"/api/v1/house/{hid}/whatif", json={"change": "study"}, headers=auth).json()
+    assert "preview_id" in w, w
     body = {"change": "study", "apply": True, "preview_id": w["preview_id"]}
     r1 = client.post(f"/api/v1/house/{hid}/whatif", json=body, headers=auth)
     r2 = client.post(f"/api/v1/house/{hid}/whatif", json=body, headers=auth)  # a retry of the same apply

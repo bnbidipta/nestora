@@ -17,7 +17,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ChevronLeft, ChevronRight, Footprints, Map as MapIcon, Move3d, Palette, Sofa, X } from 'lucide-react';
 import { HouseTwin } from '@/lib/twin';
 import { StyleEntry, getStyles } from '@/lib/api';
-import { Look, blockers, buildHouse, collides } from '@/lib/house3d';
+import { Look, blockers, buildHouse, collides, placedOpenings } from '@/lib/house3d';
 import { addHouse, materials } from '@/lib/houseScene';
 import { roomName } from '@/lib/rooms';
 import { area, lenShort, useLengthUnit } from '@/lib/units';
@@ -76,14 +76,15 @@ export default function House3D({ twin, intro = false }: { twin: HouseTwin; intr
   const here = stops[Math.min(stop, stops.length - 1)];
 
   const W = Number(md(twin).envelope_width_ft ?? twin.plot.plot_width_ft), D = Number(md(twin).envelope_depth_ft ?? twin.plot.plot_depth_ft);
-  const sbSide = Number(md(twin).setback_side_m ?? 0) * 3.28084, sbFront = Number(md(twin).setback_front_m ?? 0) * 3.28084;
+  const sbSide = Number(twin.geometry?.site.setbacks_m.left ?? md(twin).setback_side_m ?? 0) * 3.28084, sbFront = Number(md(twin).setback_front_m ?? 0) * 3.28084;
   const house = useMemo(() => buildHouse(
     twin.floors.map((f) => ({ floor_no: f.floor_no, floor_height_ft: f.floor_height_ft, rooms: f.rooms as any })),
     (name) => t.furniture?.rooms?.[name]?.door_wall,
     { paint: paint ? Object.fromEntries(Object.entries(t.paint ?? {}).map(([k, v]: [string, any]) => [k, v.walls ?? []])) : undefined,
       look: md(twin).look as Look | undefined,
       plot: [-sbSide, -sbFront, -sbSide + twin.plot.plot_width_ft, -sbFront + twin.plot.plot_depth_ft] as [number, number, number, number],
-      doorSpan: (name) => t.furniture?.rooms?.[name]?.door_span },
+      doorSpan: (name) => t.furniture?.rooms?.[name]?.door_span,
+      openings: placedOpenings(twin.geometry) },
   ), [twin, paint, t]);
 
   const sun = useMemo(() => {

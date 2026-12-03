@@ -41,14 +41,15 @@ def test_full_flow():
         assert client.post(f"/api/v1/house/{hid}/swipe", json={"card_id": c["id"], "direction": "right", "dwell_ms": 3500}, headers=auth).status_code == 200
 
     r = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()
-    assert r["success"] and len(r["options"]) == 2 and r["pending"] > 0  # first designs at once
+    # first designs at once when the quick generator has two that clear the door-route screen, else the full search
+    assert r["success"] and (len(r["options"]) == 2 and r["pending"] > 0 or r.get("pending", 0) == 0 and r["options"])
     r = client.get(f"/api/v1/house/{hid}/options", headers=auth).json()  # solver designs joined in the background
-    assert r["pending"] == 0 and len(r["options"]) == 4 and len({o["id"] for o in r["options"]}) == 4
+    assert r.get("pending", 0) == 0 and len(r["options"]) >= 2 and len({o["id"] for o in r["options"]}) == len(r["options"])
     assert all(o["judge"]["pass"] for o in r["options"])
     ids = [o["id"] for o in r["options"]]
 
     r = client.post(f"/api/v1/house/{hid}/options/select", json={"keep": ids[:1], "discard": ids[1:]}, headers=auth).json()
-    assert r["options"][0]["id"] == ids[0] and len(r["options"]) >= 2
+    assert r["options"][0]["id"] == ids[0] and len(r["options"]) >= 1  # the kept one first; refills only from valid layouts
     assert any(v != 0 for v in r["prefs"].values())
 
     r = _choose(hid, auth, ids[0])

@@ -5,11 +5,10 @@ selection, every edit, what-if and export, so they can never disagree (HANDOFF.m
 Each item: {id, priority, requested, observed, status (met|unmet), evidence, source}.
 - priority: "required" when the family set the input themselves (brief.sources says user or site, or a legacy brief
   without sources), "preferred" for defaults they never touched; brief.priorities can demote an item to preferred.
-- A room counts only when it is on a usable route (solver.reachable): a bathroom nobody can walk to is not a bathroom.
+- A room counts only when it is on a usable route: a door path from the street through placed openings
+  (services/geometry.py). A bathroom nobody can walk to is not a bathroom.
 - Law and physical safety are not in here: the Judge and the route screen are never waivable.
 route_blocked lists rooms the screen cannot reach (balconies excepted); such a candidate is never eligible.
-ponytail: reachability is the shared-wall screen until explicit doors exist (PR 3); car bays are counted from the
-porch rectangle, approach not checked until PR 2 (access_checked: false).
 """
 from typing import Any, Dict, List
 
@@ -96,10 +95,12 @@ def street_route(brief: Brief, cand: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def check(brief: Brief, cand: Dict[str, Any], tradition_veto: bool = False, twin=None) -> Dict[str, Any]:
-    from backend.app.services import solver
+    from backend.app.services import geometry
     rooms = cand["layout"]["rooms"]
     strat = cand["strategy"]
-    unreached = set(solver.reachable(cand["layout"]))
+    geo = twin.geometry if twin is not None and twin.geometry is not None else geometry.build(brief, cand)
+    unreached = set(geometry.unreached(geo))
+    main = next((o for o in geo.openings if None in o.connects and o.kind == "door"), None)
     ok = [r for r in rooms if r["id"] not in unreached]
     has = lambda pred: [r for r in ok if pred(r)]
     src_of = brief.sources or {}
@@ -158,7 +159,7 @@ def check(brief: Brief, cand: Dict[str, Any], tradition_veto: bool = False, twin
         "requires_acceptance": any(i["priority"] == "required" for i in unmet),
         "unmet_required": [i["id"] for i in unmet if i["priority"] == "required"],
         "route_blocked": blocked,
-        "route_start": next((r["id"] for r in rooms if r["type"] in ("porch", "entrance", "living") and r["y"] < 1e-3), None),
+        "route_start": main.connects[0] if main else next((r["id"] for r in rooms if r["type"] == "porch"), None),
     }
 
 
