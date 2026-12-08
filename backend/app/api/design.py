@@ -551,9 +551,15 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
                 "dropped": s["layout"]["dropped"], "route_blocked": check["route_blocked"]}
     check, trial = check
     pid = f"w{random.randrange(16**8):08x}"
-    twin.metadata["whatif"] = {"id": pid, "change": body.change, "brief": nb.model_dump(), "cand": s,
-                               "base": {"chosen": md.get("chosen"), "brief_revision": md.get("brief_revision", 0)}}
-    HouseTwinRepository.save(twin)
+    preview = {"id": pid, "change": body.change, "brief": nb.model_dump(), "cand": s,
+               "base": {"chosen": md.get("chosen"), "brief_revision": md.get("brief_revision", 0)}}
+
+    def keep(t):  # onto a fresh copy: a background job (e.g. the frame design) may have saved while this solved
+        if t.metadata.get("chosen") != preview["base"]["chosen"] or t.metadata.get("brief_revision", 0) != preview["base"]["brief_revision"]:
+            return False  # the design itself changed meanwhile: this preview is already stale
+        t.metadata["whatif"] = preview
+    if HouseTwinRepository.update(house_id, keep) is None:
+        raise HTTPException(status_code=409, detail="The design changed while this was being worked out. Try the change again.")
     tier = trial.metadata["boq"]["tiers"][nb.tier]
     before = twin.metadata["boq"]["tiers"][brief.tier]
     return {"change": body.change, "preview_id": pid, "possible": True, "applied": False,

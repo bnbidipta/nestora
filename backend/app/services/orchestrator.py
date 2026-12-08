@@ -575,9 +575,7 @@ def commit_whatif(house_id: str, preview_id: Optional[str], change: str, note: s
     md.pop("whatif", None)
     res = _commit(twin, Brief(**pending["brief"]), pending["cand"], [note], persist_brief=True)
     keep = {k: res[k] for k in ("success", "house_id", "status", "requirements", "status_reasons")}
-    twin = _get(house_id)
-    twin.metadata["whatif_applied"] = {"id": pending.get("id"), "result": keep}
-    HouseTwinRepository.save(twin)
+    HouseTwinRepository.update(house_id, lambda t: t.metadata.__setitem__("whatif_applied", {"id": pending.get("id"), "result": keep}))
     return res
 
 
