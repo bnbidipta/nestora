@@ -329,3 +329,12 @@ export const getTwoHomes = (houseId: string) => call<TwoHomes>(`/api/v1/house/${
 export const addVerdict = (houseId: string, candId: string, text: string, spaces: string[], by: 'family' | 'architect' = 'family') =>
   call(`/api/v1/house/${houseId}/compare/${candId}/verdict`, { method: 'POST', body: JSON.stringify({ text, spaces, by }) }, houseId);
 export const twoHomesDxfUrl = (houseId: string, candId: string) => `${API_BASE}/api/v1/house/${houseId}/compare/${candId}/dxf`;
+
+/** Rule results, review records, per-discipline evidence and what exports may claim (PR 3 / PR 5). */
+export interface DisciplineEvidence { level: 'concept' | 'calculated' | 'reviewed' | 'approved'; basis: string[]; assumed: string[]; pending: string[] }
+export interface ChecksResponse {
+  evaluation: { revision: number; rules_version: string; summary: Record<string, number> } | null;
+  results: { rule: string; element: string; status: string; reason: string }[];
+  evidence: Record<string, DisciplineEvidence>; claims: { approved: boolean; lines: string[] } | null;
+}
+export const getChecks = (houseId: string) => call<ChecksResponse>(`/api/v1/house/${houseId}/checks`, {}, houseId);

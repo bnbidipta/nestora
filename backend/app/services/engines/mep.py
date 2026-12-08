@@ -207,12 +207,17 @@ def _fixtures(twin: HouseTwin, r: Room) -> List[Dict[str, Any]]:
     # electrical, every room except open/parking areas
     if t not in ("passage", "porch", "balcony"):
         ds = _door_side(twin, r)
-        add("switchboard", _wall_point(r, ds, 0.15))
+        sw = _wall_point(r, ds, 0.15)
+        if t == "toilet":  # outside the bathroom door (IS 732 bathroom zones): just past the door wall
+            k = IN + 0.6
+            dx, dy = {"front": (0, -k), "rear": (0, k), "left": (-k, 0), "right": (k, 0)}[ds]
+            sw = (sw[0] + dx, sw[1] + dy)
+        add("switchboard", sw)
         if r.length_ft * r.width_ft > 25:
             add("light", (cx, cy))
         if t in FAN_ROOMS:
             add("fan", (cx + min(1.5, r.length_ft / 5), cy))
-        sockets = 1 if t in ("toilet", "stair", "lift", "store", "puja", "entrance") else 4 if t == "kitchen" else 2 if r.length_ft * r.width_ft < 100 else 3
+        sockets = 0 if t == "toilet" else 1 if t in ("stair", "lift", "store", "puja", "entrance") else 4 if t == "kitchen" else 2 if r.length_ft * r.width_ft < 100 else 3
         for i in range(sockets if t not in ("stair", "lift") else 0):
             side = ["left", "right", "rear", "front"][i % 4]
             add("socket", _wall_point(r, side, 0.5))

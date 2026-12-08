@@ -629,13 +629,15 @@ def reviews(twin: HouseTwin) -> List[Dict[str, Any]]:
     return [{**r, "current": bool(now) and r.get("basis") == now} for r in twin.metadata.get("reviews", [])]
 
 
-def add_review(house_id: str, kind: str, by: str, scope: str, note: str, reference: str = "") -> Dict[str, Any]:
+def add_review(house_id: str, kind: str, by: str, scope: str, note: str, reference: str = "",
+               disciplines: Optional[List[str]] = None) -> Dict[str, Any]:
     twin = _get(house_id)
     if kind not in REVIEW_KINDS:
         raise ValueError(f"kind must be one of {REVIEW_KINDS}")
     if twin.geometry is None:
         raise ValueError("No design to review yet.")
     rec = {"kind": kind, "by": by, "scope": scope, "note": note, "reference": reference, "at": time.time(),
+           "disciplines": sorted(set(disciplines or [])),
            "revision": twin.geometry.revision, "rules_version": twin.geometry.rules_version, "basis": derive.basis(twin)}
     twin.metadata["reviews"] = (twin.metadata.get("reviews") or []) + [rec]
     HouseTwinRepository.save(twin)
