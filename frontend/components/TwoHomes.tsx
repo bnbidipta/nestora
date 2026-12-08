@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import { ApiError, TwoHomes as TwoHomesT, TwoHomesOption, addVerdict, chooseOption, getTwoHomes, startTwoHomes, twoHomesDxfUrl } from '@/lib/api';
+import { ApiError, TwoHomes as TwoHomesT, TwoHomesOption, addVerdict, chooseOption, downloadFile, getTwoHomes, startTwoHomes, twoHomesDxfUrl } from '@/lib/api';
 import PlanThumb from '@/components/PlanThumb';
 import SectionView from '@/components/SectionView';
 import { roomName } from '@/lib/rooms';
@@ -136,9 +136,10 @@ function Card({ o, houseId, verdicts, onChosen }: { o: TwoHomesOption; houseId: 
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" disabled={busy || !o.eligible} onClick={() => choose()}
           className="rounded-full bg-terra px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Choose this home</button>
-        <a href={twoHomesDxfUrl(houseId, o.id!)} className="rounded-full border border-ink/20 px-4 py-2 text-sm text-ink">
+        <button type="button" onClick={() => downloadFile(twoHomesDxfUrl(houseId, o.id!), 'option.dxf', houseId).catch((e) => setMsg(e.message))}
+          className="rounded-full border border-ink/20 px-4 py-2 text-sm text-ink">
           Drawings for an architect (anonymised DXF)
-        </a>
+        </button>
       </div>
       {accept && (
         <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">

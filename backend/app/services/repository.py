@@ -33,7 +33,14 @@ _SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
 USE_SUPABASE = bool(SUPABASE_URL and _SERVICE_KEY)
 
 _LOCK = Lock()
-_CACHE: Dict[str, HouseTwin] = {}  # file mode only
+_CACHE: Dict[str, tuple] = {}  # file mode only: house id -> (revision, json)
+
+
+class RevisionConflict(Exception):
+    """The house changed since this copy was read: the save did not happen."""
+    def __init__(self, house_id: str, current: Optional[int] = None):
+        self.house_id, self.current = house_id, current
+        super().__init__(f"House {house_id} changed since it was read (now revision {current}).")
 
 
 def hash_token(token: str) -> str:
@@ -72,15 +79,28 @@ class HouseTwinRepository:
             row["edit_token_hash"] = hash_token(edit_token)
         with _rest() as c:
             c.post("/houses", json=row).raise_for_status()
+        twin._rev = 0
         return twin
 
     @classmethod
-    def save(cls, twin: HouseTwin) -> HouseTwin:
+    def save(cls, twin: HouseTwin, expected: Optional[int] = None) -> HouseTwin:
+        """Saves the twin if the house is still at the revision this copy was read at (or `expected`); otherwise raises
+        RevisionConflict and saves nothing. A copy that was never read (a new house) saves unconditionally."""
         hid = cls._sanitize_id(twin.house_id)
+        expected = twin._rev if expected is None else expected
         if not USE_SUPABASE:
-            return cls._file_save(twin)
+            return cls._file_save(twin, expected)
         payload = json.loads(twin.model_dump_json())
         with _rest() as c:
+            r = c.post("/rpc/save_house", json={"p_id": hid, "p_twin": payload, "p_status": twin.status, "p_expected": expected})
+            if r.status_code < 300:  # one transaction: revision check, previous twin kept as a version, new twin stored
+                twin._rev = int(r.json())
+                return twin
+            if "revision_conflict" in r.text:
+                cur = (r.json() or {}).get("hint")
+                raise RevisionConflict(hid, int(cur) if cur and str(cur).isdigit() else None)
+            if r.status_code != 404:  # 404: the save_house migration is not applied yet; the old path below
+                r.raise_for_status()
             # Keep the previous twin as a version before overwriting it.
             prev = c.get("/houses", params={"id": f"eq.{hid}", "select": "twin"}).raise_for_status().json()
             if prev:
@@ -103,8 +123,26 @@ class HouseTwinRepository:
         if not USE_SUPABASE:
             return cls._file_get(hid)
         with _rest() as c:
-            rows = c.get("/houses", params={"id": f"eq.{hid}", "select": "twin"}).raise_for_status().json()
-        return HouseTwin(**rows[0]["twin"]) if rows else None
+            rows = c.get("/houses", params={"id": f"eq.{hid}", "select": "twin,revision"}).raise_for_status().json()
+            if not rows:
+                return None
+        t = HouseTwin(**rows[0]["twin"])
+        t._rev = rows[0].get("revision")
+        return t
+
+    @classmethod
+    def update(cls, house_id: str, fn, tries: int = 4) -> Optional[HouseTwin]:
+        """Read, change and save, retrying on a conflict with a fresh read. fn(twin) changes the twin in place and
+        returns False to give up (e.g. the result belongs to an older brief or design). Returns the saved twin or None."""
+        for _ in range(tries):
+            twin = cls.get(house_id)
+            if twin is None or fn(twin) is False:
+                return None
+            try:
+                return cls.save(twin)
+            except RevisionConflict:
+                continue
+        return None
 
     @classmethod
     def get_access(cls, house_id: str) -> Optional[Dict[str, Any]]:
@@ -166,34 +204,56 @@ class HouseTwinRepository:
     # ---- file backend ---------------------------------------------------------
 
     @classmethod
-    def _file_save(cls, twin: HouseTwin) -> HouseTwin:
-        path = os.path.join(STORAGE_DIR, f"{twin.house_id}.json")
+    def _file_rev(cls, hid: str) -> int:
+        p = os.path.join(STORAGE_DIR, f"{hid}.rev")
+        return int(open(p, encoding="utf-8").read() or 0) if os.path.exists(p) else 0
+
+    @classmethod
+    def _file_save(cls, twin: HouseTwin, expected: Optional[int] = None) -> HouseTwin:
+        """Same contract as the database: a save from a stale copy is refused (RevisionConflict) unless it is the
+        same twin retried."""
+        hid = twin.house_id
+        path = os.path.join(STORAGE_DIR, f"{hid}.json")
+        body = twin.model_dump_json(indent=2)
         with _LOCK:
-            _CACHE[twin.house_id] = twin
+            cur = cls._file_rev(hid)
+            if expected is not None and expected != cur:
+                if os.path.exists(path) and open(path, encoding="utf-8").read() == body:
+                    twin._rev = cur
+                    return twin
+                raise RevisionConflict(hid, cur)
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                f.write(twin.model_dump_json(indent=2))
+                f.write(body)
             os.replace(tmp, path)  # atomic: a crash mid-write can't corrupt the house
+            with open(os.path.join(STORAGE_DIR, f"{hid}.rev"), "w", encoding="utf-8") as f:
+                f.write(str(cur + 1))
+            twin._rev = cur + 1
+            _CACHE[hid] = (cur + 1, body)
         return twin
 
     @classmethod
     def _file_get(cls, hid: str) -> Optional[HouseTwin]:
-        with _LOCK:
-            if hid in _CACHE:
-                return _CACHE[hid]
-            path = os.path.join(STORAGE_DIR, f"{hid}.json")
-            if not os.path.exists(path):
-                return None
-            with open(path, "r", encoding="utf-8") as f:
-                twin = HouseTwin(**json.load(f))
-            _CACHE[hid] = twin
-            return twin
+        with _LOCK:  # every read is its own copy, at the revision it was read
+            if hid not in _CACHE:
+                path = os.path.join(STORAGE_DIR, f"{hid}.json")
+                if not os.path.exists(path):
+                    return None
+                with open(path, "r", encoding="utf-8") as f:
+                    _CACHE[hid] = (cls._file_rev(hid), f.read())
+            rev, body = _CACHE[hid]
+        twin = HouseTwin.model_validate_json(body)
+        twin._rev = rev
+        return twin
 
     @classmethod
     def _file_delete(cls, hid: str) -> bool:
         path = os.path.join(STORAGE_DIR, f"{hid}.json")
         with _LOCK:
             _CACHE.pop(hid, None)
+            rp = os.path.join(STORAGE_DIR, f"{hid}.rev")
+            if os.path.exists(rp):
+                os.remove(rp)
             if os.path.exists(path):
                 os.remove(path)
                 return True

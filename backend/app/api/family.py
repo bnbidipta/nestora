@@ -94,7 +94,7 @@ def owner_votes(house_id: str, _u: Optional[str] = Depends(require_edit)):
 
 
 @router.get("/{house_id}/versions")
-def versions(house_id: str):
+def versions(house_id: str, _u: Optional[str] = Depends(require_edit)):
     return {"versions": [{"n": i, "note": x["note"], "at": x["at"]} for i, x in enumerate(_twin(house_id).metadata.get("versions", []))]}
 
 

@@ -1,5 +1,5 @@
 from typing import List, Dict, Any, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class PlotInfo(BaseModel):
@@ -310,3 +310,5 @@ class HouseTwin(BaseModel):
     geometry: Optional[Geometry] = None
     checks: List[RuleResult] = Field(default_factory=list)
     metadata: Dict[str, Any] = Field(default_factory=dict)
+    # the storage revision this copy was read at (repository); a save from a stale copy is a conflict
+    _rev: Optional[int] = PrivateAttr(default=None)

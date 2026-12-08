@@ -7,6 +7,7 @@ Generators: A = template arrangements + row fitter (generator.py), B = LLM topol
 C1 = learned ranker (rank.py).
 """
 import json
+import copy
 import logging
 import random
 from concurrent.futures import ThreadPoolExecutor
@@ -324,32 +325,32 @@ def start_options(house_id: str, seed: Optional[int] = None, background=None) ->
 def _add_solved(house_id: str, brief: Brief, prefs: Dict[str, float], scored, fast, seed: int) -> None:
     """Background: each solver design joins the board as a new card (cards already shown never change);
     then the board is topped up from the fast pool. Stops if the user has moved on (new round or chosen)."""
-    def current():
-        t = HouseTwinRepository.get(house_id)
-        return t if t and t.status == "choosing" and t.metadata.get("seed") == seed and t.metadata.get("round") == 1 else None
+    def live(t) -> bool:  # the user is still on this board: an older search never writes over a newer one
+        return t.status == "choosing" and t.metadata.get("seed") == seed and t.metadata.get("round") == 1
 
     def add(found, left):
-        twin = current()
-        if not twin:
-            return
-        md = twin.metadata
-        pool = {c["id"]: c for c in md.get("pool", [])}
-        shown = [pool[o["id"]] for o in md["options"] if o["id"] in pool]
-        if found and found[1]["eligible"] and len(md["options"]) < SHOW and _sig(found[0]) not in {_sig(c) for c in shown}:
-            c = found[0]
-            look.assign(brief, [c], [o.get("look", {}).get("archetype") for o in md["options"]])
-            md["options"].append(evaluate(brief, c, prefs))
-            md["pool"].append(c)
-            md["seen"].append(c["id"])
-        md["pending"] = left
-        HouseTwinRepository.save(twin)
+        def fn(twin):
+            if not live(twin):
+                return False
+            md = twin.metadata
+            pool = {c["id"]: c for c in md.get("pool", [])}
+            shown = [pool[o["id"]] for o in md["options"] if o["id"] in pool]
+            if found and found[1]["eligible"] and len(md["options"]) < SHOW and _sig(found[0]) not in {_sig(c) for c in shown}:
+                c = copy.deepcopy(found[0])
+                look.assign(brief, [c], [o.get("look", {}).get("archetype") for o in md["options"]])
+                md["options"].append(evaluate(brief, c, prefs))
+                md["pool"].append(c)
+                md["seen"].append(c["id"])
+            md["pending"] = left
+        HouseTwinRepository.update(house_id, fn)
 
     report: Dict[str, Any] = {}
     try:
         _solved(brief, prefs, scored, seed, on_each=add, report=report)
     finally:  # top up to SHOW from the fast pool, distinct from what is shown
-        twin = current()
-        if twin:
+        def top_up(twin):
+            if not live(twin):
+                return False
             md = twin.metadata
             pool = {c["id"]: c for c in md.get("pool", [])}
             have = {o["id"] for o in md["options"]}
@@ -364,7 +365,7 @@ def _add_solved(house_id: str, brief: Brief, prefs: Dict[str, float], scored, fa
                     sigs.add(_sig(c))
             md["pending"] = 0
             md["search"] = search_status(md["options"], report)
-            HouseTwinRepository.save(twin)
+        HouseTwinRepository.update(house_id, top_up)
 
 
 def select(house_id: str, keep: List[str], discard: List[str]) -> Dict[str, Any]:
@@ -531,8 +532,9 @@ def _design_structure(house_id: str, brief: Brief, run: str) -> None:
     except Exception:  # the estimate stays; the check is reported as not done
         log.warning("structural design failed", exc_info=True)
         d, status = {}, "failed"
-    twin = HouseTwinRepository.get(house_id)
-    if twin and (twin.metadata.get("structure_check") or {}).get("run") == run:
+    def fn(twin):  # only onto the design this run was for: a newer change has its own run
+        if (twin.metadata.get("structure_check") or {}).get("run") != run:
+            return False
         twin.structural_design = d
         twin.metadata["structure_check"] = {"status": status, "run": run}
         cand = twin.metadata.get("chosen_candidate")
@@ -543,7 +545,7 @@ def _design_structure(house_id: str, brief: Brief, run: str) -> None:
             if not judge.passed and twin.status == "ready":
                 twin.status = "needs_review"
                 twin.metadata["status_reasons"] = ["A code check failed: " + judge.failures[0]["message"]]
-        HouseTwinRepository.save(twin)
+    HouseTwinRepository.update(house_id, fn)
 
 
 def commit_edit(house_id: str, brief: Brief, cand: Dict[str, Any], note: str, persist_brief: bool = False) -> Dict[str, Any]:
@@ -573,9 +575,7 @@ def commit_whatif(house_id: str, preview_id: Optional[str], change: str, note: s
     md.pop("whatif", None)
     res = _commit(twin, Brief(**pending["brief"]), pending["cand"], [note], persist_brief=True)
     keep = {k: res[k] for k in ("success", "house_id", "status", "requirements", "status_reasons")}
-    twin = _get(house_id)
-    twin.metadata["whatif_applied"] = {"id": pending.get("id"), "result": keep}
-    HouseTwinRepository.save(twin)
+    HouseTwinRepository.update(house_id, lambda t: t.metadata.__setitem__("whatif_applied", {"id": pending.get("id"), "result": keep}))
     return res
 
 
@@ -594,14 +594,14 @@ def compare_run(house_id: str, seed: Optional[int] = None) -> None:
     except Exception as e:  # noqa: BLE001 - reported on the page, never hidden
         log.warning("compare failed", exc_info=True)
         res, out = {"candidates": []}, {"status": "failed", "why": f"{type(e).__name__}: {e}", "brief_revision": rev}
-    twin = _get(house_id)
-    if twin.metadata.get("brief_revision", 0) != rev:
-        return  # the brief changed while this ran: the result belongs to an old brief
-    ids = {c["id"] for c in twin.metadata.get("pool", [])}
-    twin.metadata["pool"] = twin.metadata.get("pool", []) + [c for c in res["candidates"] if c["id"] not in ids]
-    twin.metadata["compare_candidates"] = res["candidates"]
-    twin.metadata["compare"] = out
-    HouseTwinRepository.save(twin)
+    def fn(twin):
+        if twin.metadata.get("brief_revision", 0) != rev:
+            return False  # the brief changed while this ran: the result belongs to an old brief
+        ids = {c["id"] for c in twin.metadata.get("pool", [])}
+        twin.metadata["pool"] = twin.metadata.get("pool", []) + [c for c in res["candidates"] if c["id"] not in ids]
+        twin.metadata["compare_candidates"] = res["candidates"]
+        twin.metadata["compare"] = out
+    HouseTwinRepository.update(house_id, fn)
 
 
 def add_verdict(house_id: str, candidate_id: str, by: str, text: str, spaces: List[str]) -> Dict[str, Any]:

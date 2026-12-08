@@ -180,19 +180,19 @@ def test_compare_api_records_verdicts_and_anonymous_drawings(monkeypatch, court,
     hid, auth = h["house_id"], {"X-Edit-Token": h["edit_token"]}
     assert api.post(f"/api/v1/house/{hid}/brief", json=WIDE, headers=auth).status_code == 200
     assert api.post(f"/api/v1/house/{hid}/compare", headers=auth).status_code == 200  # background task runs in the client
-    r = api.get(f"/api/v1/house/{hid}/compare").json()
+    r = api.get(f"/api/v1/house/{hid}/compare", headers=auth).json()
     assert r["status"] == "done" and r["same_program"] and r["difference"]["materially_different"]
     o = r["options"][0]
     assert o["title"] and o["serves"] and o["trade_off"] and o["section"]["lines"]
     v = api.post(f"/api/v1/house/{hid}/compare/{o['id']}/verdict", headers=auth,
                  json={"text": "Puja beside the courtyard", "spaces": ["living", "not_a_room"]}).json()
     assert v["spaces"] == ["living"] and v["concept"] == "outdoor_room"
-    d = api.get(f"/api/v1/house/{hid}/compare/{o['id']}/dxf")
+    d = api.get(f"/api/v1/house/{hid}/compare/{o['id']}/dxf", headers=auth)
     assert d.status_code == 200 and "SEC_SLAB" in d.text and hid not in d.text and "STATUS" not in d.text
     ch = api.post(f"/api/v1/house/{hid}/options/choose", headers=auth, json={"id": o["id"]})
     assert ch.status_code in (200, 409)  # chosen through the normal path (acceptance if it changes the brief)
     api.post(f"/api/v1/house/{hid}/brief", json={**WIDE, "kids": 1}, headers=auth)  # a new brief clears the comparison
-    assert api.get(f"/api/v1/house/{hid}/compare").json()["status"] == "none"
+    assert api.get(f"/api/v1/house/{hid}/compare", headers=auth).json()["status"] == "none"
     assert HouseTwinRepository.get(hid).metadata.get("verdicts")  # verdicts stay as research records
 
 
