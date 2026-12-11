@@ -77,6 +77,8 @@ def main():
         os.makedirs(d)
         m = r["twin"]["metadata"]
         open(os.path.join(d, "guide.png"), "wb").write(httpx.get(m["render"]["guide"], timeout=60).raise_for_status().content)
+        if m["render"].get("depth"):  # exact depth from the 3D model: the kernel's outline check
+            open(os.path.join(d, "depth.png"), "wb").write(httpx.get(m["render"]["depth"], timeout=60).raise_for_status().content)
         open(os.path.join(d, "prompt.txt"), "w", encoding="utf-8").write(photo.prompt_for(m.get("look") or {}))
 
     print(kaggle("datasets", "version", "-p", ".", "-m", f"batch {time.strftime('%Y-%m-%d %H:%M')}", "-r", "zip", cwd=DATA)[-200:])
