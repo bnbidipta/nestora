@@ -371,6 +371,7 @@ def edit(house_id: str, body: EditIn, _u: Optional[str] = Depends(require_edit))
 
 class PhotoIn(BaseModel):
     image: str = Field(max_length=6_000_000)  # data:image/png;base64,... street-view snapshot from the browser's 3D model
+    depth: Optional[str] = Field(default=None, max_length=6_000_000)  # exact depth map from the same camera (PNG)
 
 
 class PreviewIn(BaseModel):
@@ -398,19 +399,28 @@ def save_preview(house_id: str, body: PreviewIn, _u: Optional[str] = Depends(req
     return {"preview": url}
 
 
+def _png(data: str, what: str) -> bytes:
+    """A browser-made PNG, checked before any decoding: signature, size and pixel dimensions."""
+    import base64
+    try:
+        png = base64.b64decode(data.split(",", 1)[-1], validate=True)
+    except Exception:
+        raise HTTPException(status_code=422, detail=f"The {what} is not a valid image.")
+    if png[:4] != bytes([0x89, 0x50, 0x4E, 0x47]) or len(png) > 4_000_000:  # PNG signature
+        raise HTTPException(status_code=422, detail=f"The {what} must be a PNG under 4 MB.")
+    w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")  # IHDR
+    if not (0 < w <= 2048 and 0 < h <= 2048):
+        raise HTTPException(status_code=422, detail=f"The {what} must be at most 2048 x 2048 pixels.")
+    return png
+
+
 @router.post("/house/{house_id}/photo", dependencies=[Depends(rate_limit("photo", 6))])
 def request_photo(house_id: str, body: PhotoIn, bg: BackgroundTasks, _u: Optional[str] = Depends(require_edit)):
     """Starts a photoreal picture of the chosen design from the browser's snapshot; poll the house for metadata.render."""
-    import base64
-    try:
-        png = base64.b64decode(body.image.split(",", 1)[-1], validate=True)
-    except Exception:
-        raise HTTPException(status_code=422, detail="The snapshot is not a valid image.")
-    if png[:4] != bytes([0x89, 0x50, 0x4E, 0x47]) or len(png) > 4_000_000:  # PNG signature
-        raise HTTPException(status_code=422, detail="The snapshot must be a PNG under 4 MB.")
-    w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")  # IHDR: checked before any decoding
-    if not (0 < w <= 2048 and 0 < h <= 2048):
-        raise HTTPException(status_code=422, detail="The snapshot must be at most 2048 x 2048 pixels.")
+    png = _png(body.image, "snapshot")
+    depth = _png(body.depth, "depth map") if body.depth else None
+    if depth and depth[16:24] != png[16:24]:
+        raise HTTPException(status_code=422, detail="The depth map must be the same size as the snapshot.")
     lock = photo.house_lock(house_id)
     if not lock.acquire(blocking=False):  # this design is being started right now
         raise HTTPException(status_code=429, detail="Your photo is already starting.")
@@ -427,7 +437,7 @@ def request_photo(house_id: str, body: PhotoIn, bg: BackgroundTasks, _u: Optiona
         HouseTwinRepository.save(twin)
     finally:
         lock.release()
-    bg.add_task(photo.make_photo, house_id, key, png)
+    bg.add_task(photo.make_photo, house_id, key, png, depth)
     return {"render": twin.metadata["render"]}
 
 

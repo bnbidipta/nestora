@@ -54,9 +54,9 @@ export default function PhotoRender({ twin, canEdit, onUpdate }: { twin: HouseTw
   const make = async () => {
     setBusy(true); setErr(null);
     try {
-      const { snapTwin } = await import('@/lib/streetView');
-      const image = snapTwin(twin);
-      await requestPhoto(twin.house_id, image);
+      const { shootTwin } = await import('@/lib/streetView');
+      const shot = shootTwin(twin, 'image/png', true);  // colour guide and exact depth from the same camera
+      await requestPhoto(twin.house_id, shot.color, shot.depth);
       onUpdate(await getHouse(twin.house_id));
     } catch (e) { setErr(e instanceof Error ? e.message : 'Could not start the picture.'); } finally { setBusy(false); }
   };
