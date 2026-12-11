@@ -234,3 +234,26 @@ def test_preview_needs_a_chosen_design_and_a_jpeg():
     assert client.post(f"/api/v1/house/{hid}/preview", json={"image": "data:image/jpeg;base64,bm90IGEganBn"}, headers=auth).status_code == 422
     assert client.post(f"/api/v1/house/{hid}/preview", json={"image": jpg}, headers=auth).status_code == 200
     assert client.post(f"/api/v1/house/{hid}/preview", json={"image": jpg}).status_code in (401, 403)  # needs edit rights
+
+
+def test_photo_takes_an_exact_depth_map_of_the_same_size(monkeypatch):
+    import base64
+    import struct
+    import zlib
+    from backend.app.services import photo
+
+    def png(w, h):
+        raw = b"".join(b"\x00" + b"\x80" * w for _ in range(h))
+        chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+        return "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+                                                         + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")).decode()
+    seen = []
+    monkeypatch.setattr(photo, "make_photo", lambda hid, key, guide, depth=None: seen.append(depth))
+    hid, auth = _new()
+    client.post(f"/api/v1/house/{hid}/brief", json=BRIEF, headers=auth)
+    opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]
+    _choose(hid, auth, opts[0]["id"])
+    bad = client.post(f"/api/v1/house/{hid}/photo", json={"image": png(64, 32), "depth": png(32, 32)}, headers=auth)
+    assert bad.status_code == 422 and "same size" in bad.text
+    ok = client.post(f"/api/v1/house/{hid}/photo", json={"image": png(64, 32), "depth": png(64, 32)}, headers=auth)
+    assert ok.status_code == 200 and seen and seen[-1][:4] == b"\x89PNG"

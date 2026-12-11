@@ -4,19 +4,30 @@
  * exact house: same geometry and finishes as the 3D view.
  */
 import * as THREE from 'three';
-import { Look, buildHouse } from './house3d';
+import { Look, PlacedOpening, buildHouse, placedOpenings } from './house3d';
 import { addHouse, materials } from './houseScene';
 import type { HouseTwin } from './twin';
 
 export interface SnapRoom { f: number; name: string; t: string; x: number; y: number; w: number; d: number }
 const W = 1344, H = 768, FT = 3.28084;
 
-export function streetView(rooms: SnapRoom[], look: Look | undefined, plot?: [number, number, number, number], type = 'image/png'): string {
+/** Exact depth from the same camera: white = near, black = far (the convention depth ControlNets are trained on). */
+const DEPTH = new THREE.ShaderMaterial({
+  uniforms: { near: { value: 1 }, far: { value: 100 } },
+  vertexShader: 'varying float vD; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform float near; uniform float far; varying float vD; void main() { float t = clamp((vD - near) / (far - near), 0.0, 1.0); gl_FragColor = vec4(vec3(1.0 - t), 1.0); }',
+  side: THREE.DoubleSide,
+});
+
+export interface StreetShot { color: string; depth?: string; scene?: THREE.Scene }
+
+export function streetView(rooms: SnapRoom[], look: Look | undefined, plot?: [number, number, number, number], type = 'image/png',
+  opts: { openings?: PlacedOpening[]; depth?: boolean } = {}): StreetShot {
   const floorNos = Array.from(new Set(rooms.map((r) => r.f))).sort((a, b) => a - b);
   const house = buildHouse(floorNos.map((f) => ({
     floor_no: f, floor_height_ft: 10,
     rooms: rooms.filter((r) => r.f === f).map((r) => ({ name: r.name, type: r.t, x: r.x, y: r.y, length_ft: r.w, width_ft: r.d, exterior: true })),
-  })), () => undefined, { look, plot });
+  })), () => undefined, { look, plot, openings: opts.openings });
   const xs = rooms.flatMap((r) => [r.x, r.x + r.w]), ys = rooms.flatMap((r) => [r.y, r.y + r.d]);
   // frame the whole plot (compound wall included), as the Blender camera does
   const [minX, minY, maxX, maxY] = plot ?? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -59,17 +70,39 @@ export function streetView(rooms: SnapRoom[], look: Look | undefined, plot?: [nu
   camera.lookAt(P(cx, cy, house.roofTop * 0.42));
   gl.render(scene, camera);
   const url = gl.domElement.toDataURL(type, 0.85);
+  let depth: string | undefined;
+  if (opts.depth) {  // same scene and camera: depth aligns pixel for pixel with the colour guide
+    const dist = camera.position.distanceTo(P(cx, cy, house.roofTop * 0.42));
+    // the range spans the house only (nearest corner to farthest), so walls, steps and setbacks read as depth
+    DEPTH.uniforms.near.value = Math.max(0.5, dist - span * 0.55);
+    DEPTH.uniforms.far.value = dist + span * 0.55;
+    const bg = scene.background;
+    scene.background = new THREE.Color('#000000');
+    scene.overrideMaterial = DEPTH;
+    gl.shadowMap.enabled = false;
+    gl.toneMapping = THREE.NoToneMapping;
+    gl.render(scene, camera);
+    depth = gl.domElement.toDataURL('image/png');
+    scene.overrideMaterial = null;
+    scene.background = bg;
+  }
   geos.forEach((g) => g.dispose());
   disp.forEach((d) => d.dispose());
   mats.dispose();
   gl.dispose();
-  return url;
+  return { color: url, depth };
 }
 
-/** The street view of a stored design (rooms, look and plot from its twin). */
+/** The street view of a stored design (rooms, look, plot and placed doors and windows from its twin). */
 export function snapTwin(twin: HouseTwin, type = 'image/png'): string {
+  return shootTwin(twin, type).color;
+}
+
+/** Colour guide plus exact depth map of a stored design, from the same camera. */
+export function shootTwin(twin: HouseTwin, type = 'image/png', depth = false): StreetShot {
   const md = (twin.metadata ?? {}) as Record<string, any>;  // eslint-disable-line @typescript-eslint/no-explicit-any
   const sbSide = Number(md.setback_side_m ?? 0) * FT, sbFront = Number(md.setback_front_m ?? 0) * FT;
   const rooms: SnapRoom[] = twin.floors.flatMap((f) => f.rooms.map((r) => ({ f: f.floor_no, name: r.name, t: r.type ?? '', x: r.x ?? 0, y: r.y ?? 0, w: r.length_ft, d: r.width_ft })));
-  return streetView(rooms, md.look as Look | undefined, [-sbSide, -sbFront, -sbSide + twin.plot.plot_width_ft, -sbFront + twin.plot.plot_depth_ft], type);
+  return streetView(rooms, md.look as Look | undefined, [-sbSide, -sbFront, -sbSide + twin.plot.plot_width_ft, -sbFront + twin.plot.plot_depth_ft], type,
+    { openings: placedOpenings(twin.geometry), depth });
 }

@@ -287,8 +287,8 @@ export const setExterior = (houseId: string, body: { choices?: Record<string, un
 export const savePreview = (houseId: string, image: string) =>
   call<{ preview: string | null }>(`/api/v1/house/${houseId}/preview`, { method: 'POST', body: JSON.stringify({ image }) }, houseId);
 
-export const requestPhoto = (houseId: string, image: string) =>
-  call<{ render: Record<string, unknown> }>(`/api/v1/house/${houseId}/photo`, { method: 'POST', body: JSON.stringify({ image }) }, houseId);
+export const requestPhoto = (houseId: string, image: string, depth?: string) =>
+  call<{ render: Record<string, unknown> }>(`/api/v1/house/${houseId}/photo`, { method: 'POST', body: JSON.stringify({ image, depth }) }, houseId);
 
 export const dxfUrl = (houseId: string) => `${API_BASE}/api/v1/house/${houseId}/export/dxf`;
 

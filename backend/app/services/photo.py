@@ -90,7 +90,7 @@ def repaint(guide_png: bytes, prompt: str) -> Optional[bytes]:
     return None
 
 
-def make_photo(house_id: str, key: str, guide_png: bytes) -> None:
+def make_photo(house_id: str, key: str, guide_png: bytes, depth_png: Optional[bytes] = None) -> None:
     """Background job: repaint, store, and record on the house if it is still the same design (same render key)."""
     from backend.app.services.repository import HouseTwinRepository
     twin = HouseTwinRepository.get(house_id)
@@ -99,6 +99,10 @@ def make_photo(house_id: str, key: str, guide_png: bytes) -> None:
     guide = upload(f"{house_id}/{key}_guide.png", guide_png, "image/png")  # kept for the batch fallback
     if guide:
         _set(house_id, key, {"guide": guide})
+    if depth_png:  # exact depth from the 3D model, for the batch renderer's depth control
+        dep = upload(f"{house_id}/{key}_depth.png", depth_png, "image/png")
+        if dep:
+            _set(house_id, key, {"depth": dep})
     if not GPU_SLOTS.acquire(blocking=False):
         _set(house_id, key, {"status": "queued", "key": key, "fallback": True})
         return

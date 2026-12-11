@@ -143,11 +143,15 @@ def by_style(a):
     bad_q = {q for q, (h, t) in yield_q.items() if t >= 20 and h / t < 0.1}
     print(f"skipping {len(bad_q)} low-yield searches", flush=True)
     qs = style_queries()
+    if a.styles:  # only these styles; their search cursors start again (new queries), seen images are skipped
+        qs = {k: v for k, v in qs.items() if k in a.styles}
     cat = json.load(open(os.path.join(ROOT, "backend", "app", "data", "styles.json"), encoding="utf-8"))["styles"]
     popular = {s["id"] for s in sorted(cat, key=lambda s: -s.get("popularity", 0))[:N_POPULAR]}  # most searched get a bigger cap
     state = json.load(open(state_p)) if os.path.exists(state_p) else {}
     for st in qs:  # cursor: [query index, source, page]
         state.setdefault(st, [0, "o", 1])
+        if a.styles:
+            state[st] = [0, "o", 1]
     with open(man, "a", encoding="utf-8") as out:
         for base_cap in (MIN_PER_STYLE, MAX_PER_STYLE):
             active = True
@@ -194,6 +198,7 @@ def main():
     ap.add_argument("--target", type=int, default=100000)
     ap.add_argument("--out", default=os.path.join(os.path.dirname(ROOT), "nestora-photos"))
     ap.add_argument("--regions", action="store_true", help="the older region sweep instead of the balanced per-style run")
+    ap.add_argument("--styles", nargs="*", default=None, help="only these style ids (e.g. the thin Indian ones)")
     a = ap.parse_args()
     os.makedirs(os.path.join(a.out, "img"), exist_ok=True)
     if not a.regions:
