@@ -18,6 +18,9 @@ import urllib.request
 
 from PIL import Image
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dataset_filters import licence  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "frontend", "public", "styles")
 META = os.path.join(ROOT, "backend", "app", "data", "style_photos.json")
@@ -25,7 +28,6 @@ REJECTED = os.path.join(ROOT, "scripts", "style_photos_rejected.json")  # SHA-1s
 API = "https://commons.wikimedia.org/w/api.php"
 UA = {"User-Agent": "NestoraStylePhotos/1.0 (home-design catalogue; contact via project repository)"}
 PER_STYLE = 6
-OK_LICENCE = re.compile(r"^(cc0|public domain|pd|cc by(-sa)? [1-4]\.0|cc by(-sa)?$|cc by(-sa)? 2\.5|attribution)", re.I)
 SKIP = re.compile(r"temple|church|mosque|cathedral|chapel|shrine|gopuram|mandir|masjid|dargah|basilica|monastery|statue|idol|deity|"
                   r"portrait|people|man |woman|wedding|map|plan|drawing|diagram|logo|sketch|painting|stamp|poster|interior of a (car|train)|"
                   r"hotel lobby|airport|station|mall|car |cars|bus|train|ship|tomb|grave|cemetery|fort |palace museum|ruins|rock|ratha|cave|"
@@ -130,7 +132,7 @@ def candidates(style):
             lic = clean(m.get("LicenseShortName", {}).get("value"))
             title = p.get("title", "")
             w, h = ii.get("width", 0), ii.get("height", 1)
-            if ii.get("mime") not in ("image/jpeg", "image/png") or not OK_LICENCE.match(lic) or "nc" in lic.lower().split():
+            if ii.get("mime") not in ("image/jpeg", "image/png") or not licence(lic)["license_pass"]:
                 continue
             if SKIP.search(title) or SKIP.search(clean(m.get("ImageDescription", {}).get("value"))[:200]):
                 continue

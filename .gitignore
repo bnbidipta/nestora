@@ -60,3 +60,6 @@ data/mlruns/
 
 # benchmark replay output (backend/eval/handoff_bench.py)
 backend/eval/handoff_bench_last.json
+data/images/
+data/floorplans/
+data/research_only/
