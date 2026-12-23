@@ -14,7 +14,7 @@ import { getConsent, track } from '@/lib/analytics';
 import PlotSize from '@/components/PlotSize';
 
 const DEFAULT: Brief = {
-  build_type: 'new_plot', city: 'mumbai', plot_width_ft: 30, plot_depth_ft: 40, road_width_m: 9, facing: 'E', corner_plot: false,
+  build_type: 'new_plot', city: 'mumbai', plot_kind: 'urban', state: '', plot_width_ft: 30, plot_depth_ft: 40, road_width_m: 9, facing: 'E', corner_plot: false,
   soil: 'black_cotton', floors_wanted: 2, parking: 'two_wheeler', cars: 0, two_wheelers: 1, flood_prone: false, future_extra_floor: false, lift: 'none', low_maintenance: false, budget_inr: 4000000, tier: 'standard', adults: 2, elders: 0, couples: 1, singles: 0, elder_couples: 0, elder_singles: 0, bedrooms: null,
   elder_mobility_issue: false, kids: 0, pets: false, wfh_people: 0, joint_family: false, rental_floor: false, puja: 'nook',
   kitchen: 'closed', bedroom_privacy: 'private', guest_room: false, help_room: false, laundry: false, store_room: false, master_dressing: false,
@@ -101,14 +101,15 @@ export default function Questionnaire() {
   // ponytail: a 2-floor house with elders defaults to a lift once; the user can still turn it off.
   const hasElders = elderCount > 0;
   useEffect(() => { if (hasElders && b.floors_wanted === 2) setB((x) => (x.lift === 'none' ? { ...x, lift: 'lift' } : x)); }, [hasElders, b.floors_wanted]);
-  const sizeOk = b.plot_width_ft >= 15 && b.plot_depth_ft >= 15 && b.plot_width_ft <= 200 && b.plot_depth_ft <= 300;
+  const farm = b.plot_kind === 'farmhouse', maxW = farm ? 600 : 200, maxD = farm ? 600 : 300;
+  const sizeOk = b.plot_width_ft >= 15 && b.plot_depth_ft >= 15 && b.plot_width_ft <= maxW && b.plot_depth_ft <= maxD;
   // can the smallest home fit at all after the required setbacks? checked as the plot is typed
   const [fit, setFit] = useState<{ ok: boolean; reason: string } | null>(null);
   useEffect(() => {
     if (!sizeOk) return setFit(null);
-    const t = setTimeout(() => plotCheck(b.plot_width_ft, b.plot_depth_ft, b.road_width_m).then(setFit).catch(() => setFit(null)), 400);
+    const t = setTimeout(() => (farm ? Promise.resolve(null) : plotCheck(b.plot_width_ft, b.plot_depth_ft, b.road_width_m)).then(setFit).catch(() => setFit(null)), 400);
     return () => clearTimeout(t);
-  }, [sizeOk, b.plot_width_ft, b.plot_depth_ft, b.road_width_m]);
+  }, [sizeOk, farm, b.plot_width_ft, b.plot_depth_ft, b.road_width_m]);
   const plotOk = sizeOk && fit?.ok !== false;
   const outsidePilot = b.build_type !== 'new_plot' || b.city !== 'mumbai';
   const groups = useMemo(() => [POPULAR, ...Array.from(new Set(styles.map((s) => s.group)))], [styles]);
@@ -236,11 +237,18 @@ export default function Questionnaire() {
                 { value: 'renovation', label: 'Renovate a house (coming soon)' },
                 { value: 'flat_interior', label: 'Flat interiors (coming soon)' },
               ]} />
-              <Select label={tl('city', 'City')} value={b.city} onChange={(v) => set('city', v)}
+              <Select label={tl('plot_kind', 'Kind of plot')} value={b.plot_kind} onChange={(v) => set('plot_kind', v as Brief['plot_kind'])}
+                info="A farmhouse uses your state's farmhouse rules (setbacks, ground coverage, height); where we don't have them yet, a generic set marked for checking."
+                options={[{ value: 'urban', label: 'Town or city plot' }, { value: 'farmhouse', label: 'Farmhouse / rural land' }]} />
+              {farm && (
+                <Select label={tl('state', 'State')} value={b.state} onChange={(v) => set('state', v)}
+                  options={[{ value: '', label: 'Choose a state' }, { value: 'haryana', label: 'Haryana' }, { value: 'other', label: 'Another state (generic rules, to check)' }]} />
+              )}
+              {!farm && <Select label={tl('city', 'City')} value={b.city} onChange={(v) => set('city', v)}
                 options={[{ value: 'mumbai', label: 'Mumbai' }, { value: 'pune', label: 'Pune (coming soon)' }, { value: 'bengaluru', label: 'Bengaluru (coming soon)' },
-                  { value: 'delhi', label: 'Delhi NCR (coming soon)' }, { value: 'other', label: 'Somewhere else (coming soon)' }]} />
+                  { value: 'delhi', label: 'Delhi NCR (coming soon)' }, { value: 'other', label: 'Somewhere else (coming soon)' }]} />}
               <PlotSize widthFt={b.plot_width_ft} lengthFt={b.plot_depth_ft} onChange={(w, l) => setB((x) => ({ ...x, plot_width_ft: w, plot_depth_ft: l }))} />
-              {!sizeOk && <p role="alert" className="text-sm text-red-700 sm:col-span-2">The plot must be 15–200 ft (5–60 m) wide and 15–300 ft (5–90 m) long.</p>}
+              {!sizeOk && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{farm ? 'The land must be 15–600 ft (5–180 m) on each side.' : 'The plot must be 15–200 ft (5–60 m) wide and 15–300 ft (5–90 m) long.'}</p>}
               {sizeOk && fit && !fit.ok && <p role="alert" className="text-sm text-red-700 sm:col-span-2">This plot is too small for a home, even a compact one-storey one. {fit.reason}</p>}
               <Select label={tl('facing', 'Which side of the plot is the road on?')} value={roadDir}
                 onChange={(v) => { setRoadDir(v); set('facing', SNAP[v]); }}

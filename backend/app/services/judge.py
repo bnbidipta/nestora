@@ -39,6 +39,10 @@ GEOM_WARN = ("route.guest_wc",)  # route.every_space and vent.area: the route sc
 
 def _rules(twin: HouseTwin) -> Dict[str, Any]:
     p = twin.plot
+    b = twin.metadata.get("brief")
+    if b:  # the design's own rules (farmhouse pack, tall floors) exactly as it was designed with
+        from backend.app.models.brief import Brief
+        return pack.for_brief(Brief(**b))
     road_m = twin.metadata.get("road_width_m", p.road_width_ft * FT)
     return pack.rules(p.plot_width_ft * FT, p.plot_depth_ft * FT, road_m, twin.metadata.get("city", "mumbai"),
                       (twin.metadata.get("brief") or {}).get("overrides"), twin.metadata.get("corner"))

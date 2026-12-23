@@ -96,7 +96,11 @@ def _room(rid: str, t: str, floor: int, prio: int, r: Dict[str, Any]) -> Dict[st
     spec = TYPES[t]
     return {"id": rid, "type": t, "floor": floor, "prio": prio, "zone": spec["zone"],
             "min_w": spec.get("min_w", 0), "min_d": spec.get("min_d", 0), "min_area": _min_area(t, r),
-            "weight": spec.get("weight", 0), "hab": spec["hab"], "ext": spec["ext"], "wet": spec.get("wet", False)}
+            "weight": spec.get("weight", 0), "hab": spec["hab"], "ext": spec["ext"], "wet": spec.get("wet", False),
+            **({"max_area": round((MAX_AREA.get(t) or 30.0) * FARM_X, 1)} if r.get("farmhouse") and t not in ("stair", "lift") else {})}
+
+
+FARM_X = 1.7  # farmhouse rooms run larger: the architect's villa set had a 26x21 ft living and a 26x14.5 ft master
 
 
 @cache

@@ -32,6 +32,7 @@ function Symbol({ kind, x, y }: { kind: string; x: number; y: number }) {
     case 'socket': return <g transform={t}><circle r={0.28} fill="#fff" stroke={C.power} strokeWidth={0.09} /><path d="M -0.1 -0.08 L -0.1 0.08 M 0.1 -0.08 L 0.1 0.08" stroke={C.power} strokeWidth={0.07} /></g>;
     case 'light': return <g transform={t}><circle r={0.35} fill="#FEF9C3" stroke={C.power} strokeWidth={0.08} /><path d="M -0.25 -0.25 L 0.25 0.25 M 0.25 -0.25 L -0.25 0.25" stroke={C.power} strokeWidth={0.07} /></g>;
     case 'fan': return <g transform={t}><circle r={0.12} fill={C.power} />{[0, 120, 240].map((a) => <ellipse key={a} cx={0} cy={-0.38} rx={0.12} ry={0.3} fill="none" stroke={C.power} strokeWidth={0.07} transform={`rotate(${a})`} />)}</g>;
+    case 'exhaust': return <g transform={t}><rect x={-0.4} y={-0.4} width={0.8} height={0.8} fill="#fff" stroke={C.power} strokeWidth={0.08} /><text textAnchor="middle" dominantBaseline="central" fontSize={0.3} fill={C.power}>EF</text></g>;
     case 'ac': return <g transform={t}><rect x={-0.6} y={-0.2} width={1.2} height={0.4} fill="#fff" stroke={C.power} strokeWidth={0.09} /><text textAnchor="middle" dominantBaseline="central" fontSize={0.28} fill={C.power}>AC</text></g>;
     default: return null;
   }
@@ -39,7 +40,7 @@ function Symbol({ kind, x, y }: { kind: string; x: number; y: number }) {
 
 const KIND_LAYER: Record<string, MepLayer> = {
   wc: 'drain', basin: 'drain', sink: 'drain', floor_trap: 'drain', tap: 'water', geyser: 'water',
-  switchboard: 'power', socket: 'power', light: 'power', fan: 'power', ac: 'power',
+  switchboard: 'power', socket: 'power', light: 'power', fan: 'power', ac: 'power', exhaust: 'power',
 };
 
 export function MepOverlay({ twin, floor, toScreen, layers }: { twin: HouseTwin; floor: number; toScreen: ToScreen; layers: Set<MepLayer> }) {

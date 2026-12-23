@@ -103,7 +103,10 @@ def apply_overrides(r: Dict[str, Any], overrides: Optional[Dict[str, Any]]) -> D
 
 @cache
 def rates(city: str = "mumbai") -> Dict[str, Any]:
-    with open(os.path.join(DATA, f"{city}.rates.draft.json"), encoding="utf-8") as f:
+    p = os.path.join(DATA, f"{city}.rates.draft.json")
+    if not os.path.exists(p):  # ponytail: Mumbai rates until a city or rural rate pack exists
+        p = os.path.join(DATA, "mumbai.rates.draft.json")
+    with open(p, encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -185,14 +188,36 @@ def _rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str, corner: O
         "snow_load_kn_m2": _v(p["structural"]["snow_load_kn_m2"]),
         "max_beam_span_m": 6.0,  # IS 456 practice for residential frames without a deeper design
         "min_safety_factor": 1.5,
+        **_farm(p, area, assumptions),
     }
+
+
+def _farm(p: Dict[str, Any], area: float, assumptions: list) -> Dict[str, Any]:
+    """Farmhouse packs: ground coverage as a ratio (a flat cap above a size), FAR likewise; the minimum plot noted."""
+    fh = p.get("farmhouse")
+    if not fh:
+        return {}
+    cov = _v(p["ground_coverage"]) * area
+    far = _v(p["fsi"]["base_by_road_width"][0]["fsi"]) * area
+    big = "cap_from_m2" in fh and area > _v(fh["cap_from_m2"])
+    if big:
+        cov, far = _v(fh["coverage_cap_m2"]), _v(fh["far_cap_m2"])
+    if area < _v(fh["min_plot_m2"]):
+        assumptions.append(f"The plot ({area:.0f} m²) is under the {_v(fh['min_plot_m2']):.0f} m² minimum for a farmhouse here "
+                           f"({fh['min_plot_m2']['source']}); permission may need a change of land use.")
+    return {"coverage_max_m2": round(cov, 1), "fsi_max": round(far / area, 4) if area else 0.0, "farmhouse": True}
 
 
 def envelope(plot_w_m: float, plot_d_m: float, r: Dict[str, Any]) -> Dict[str, float]:
     """Buildable rectangle after setbacks: width along the frontage, depth away from the road."""
     w = plot_w_m - r.get("setback_left_m", r["setback_side_m"]) - r.get("setback_right_m", r["setback_side_m"])
     d = plot_d_m - r["setback_front_m"] - r["setback_rear_m"]
-    return {"width_m": max(w, 0.0), "depth_m": max(d, 0.0), "area_m2": max(w, 0.0) * max(d, 0.0)}
+    w, d = max(w, 0.0), max(d, 0.0)
+    cap = r.get("coverage_max_m2")
+    if cap and w * d > cap:  # ground coverage: a footprint near square within the setbacks, front edge kept
+        side = cap ** 0.5
+        w, d = (min(w, side), cap / min(w, side)) if d * min(w, side) >= cap else (cap / d, d)
+    return {"width_m": w, "depth_m": d, "area_m2": w * d}
 
 
 def stair_box(r: Dict[str, Any]) -> Dict[str, float]:
@@ -203,10 +228,18 @@ def stair_box(r: Dict[str, Any]) -> Dict[str, float]:
     return {"width_m": 2 * r["stair_min_width_m"] + 0.1, "length_m": round(flight_run + landing + 0.1, 2), "risers": risers}
 
 
+def pack_for(brief) -> str:
+    """Which pack: the city's for a town plot; for a farmhouse the state's farmhouse rules, else the generic fallback."""
+    if getattr(brief, "plot_kind", "urban") != "farmhouse":
+        return brief.city
+    state = (getattr(brief, "state", "") or "").strip().lower().replace(" ", "_")
+    return f"{state}_farmhouse" if f"{state}_farmhouse" in cities() else "india_farmhouse"
+
+
 def for_brief(brief) -> Dict[str, Any]:
-    """The rules for a family's plot: their road, city, corner side and any professional overrides."""
+    """The rules for a family's plot: their road, city (or state, for a farmhouse), corner side and any professional overrides."""
     corner = (getattr(brief, "corner_side", None) or "right") if getattr(brief, "corner_plot", False) else None
-    r = dict(rules(brief.plot_width_ft * FT, brief.plot_depth_ft * FT, brief.road_width_m, brief.city, brief.overrides, corner))
+    r = dict(rules(brief.plot_width_ft * FT, brief.plot_depth_ft * FT, brief.road_width_m, pack_for(brief), brief.overrides, corner))
     tall = getattr(brief, "tall_openings", False)
     # openings: (door head, window sill, window head) in m; tall ones rise to the 9 ft door head
     r.update(floor_height_m=TALL_FLOOR_M if tall else FLOOR_HEIGHT_M, door_h_m=2.74 if tall else 2.1,

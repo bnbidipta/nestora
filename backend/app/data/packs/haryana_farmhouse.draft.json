@@ -1,0 +1,340 @@
+{
+ "city": "Haryana (farmhouse, agriculture zone)",
+ "authority": "Town & Country Planning, Haryana",
+ "pack_version": "0.1-draft",
+ "verified": false,
+ "units": "metric",
+ "fsi": {
+  "base_by_road_width": [
+   {
+    "road_width_min_m": 0.0,
+    "road_width_max_m": 1000000000.0,
+    "fsi": {
+     "value": 0.12,
+     "unit": "ratio",
+     "source": "Haryana eco-friendly farmhouse CLU policy 2021 (press reports; verify the current notification with DTCP Haryana)",
+     "verified": false,
+     "confidence": "medium",
+     "notes": ""
+    }
+   }
+  ],
+  "allowances": []
+ },
+ "setbacks": {
+  "by_plot_and_road": [
+   {
+    "plot_area_min_m2": 0.0,
+    "plot_area_max_m2": 1000000000.0,
+    "road_width_min_m": 0.0,
+    "road_width_max_m": 1000000000.0,
+    "front": {
+     "value": 15.0,
+     "unit": "m",
+     "source": "Haryana eco-friendly farmhouse CLU policy 2021 (press reports; verify the current notification with DTCP Haryana)",
+     "verified": false,
+     "confidence": "medium",
+     "notes": ""
+    },
+    "side": {
+     "value": 6.0,
+     "unit": "m",
+     "source": "Haryana eco-friendly farmhouse CLU policy 2021 (press reports; verify the current notification with DTCP Haryana)",
+     "verified": false,
+     "confidence": "medium",
+     "notes": ""
+    },
+    "rear": {
+     "value": 6.0,
+     "unit": "m",
+     "source": "Haryana eco-friendly farmhouse CLU policy 2021 (press reports; verify the current notification with DTCP Haryana)",
+     "verified": false,
+     "confidence": "medium",
+     "notes": ""
+    }
+   }
+  ],
+  "corner_plot": {
+   "value": "front",
+   "unit": "rule",
+   "source": "DCPR 2034, Reg. 41 (marginal open space on each abutting road; draft reading)",
+   "verified": false,
+   "confidence": "low",
+   "notes": "On a corner plot the side on the second road takes the front setback. Needs a local architect's confirmation."
+  }
+ },
+ "max_height": {
+  "value": 11.0,
+  "unit": "m",
+  "source": "Haryana eco-friendly farmhouse CLU policy 2021 (press reports; verify the current notification with DTCP Haryana)",
+  "verified": false,
+  "confidence": "medium",
+  "notes": ""
+ },
+ "max_floors_note": "Typically Ground + 2 upper floors (G+2) or Stilt + 2 floors within 10m total building height for single-family residential.",
+ "ground_coverage": {
+  "value": 0.08,
+  "unit": "ratio",
+  "source": "Haryana eco-friendly farmhouse CLU policy 2021 (press reports; verify the current notification with DTCP Haryana)",
+  "verified": false,
+  "confidence": "medium",
+  "notes": ""
+ },
+ "min_room": {
+  "habitable_area_m2": {
+   "value": 9.5,
+   "unit": "m2",
+   "source": "DCPR 2034, Reg. 37(1)(a) & NBC 2016 Part 3 Clause 4.5.1",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum carpet area for any habitable room (approx 102.25 sqft)."
+  },
+  "habitable_min_width_m": {
+   "value": 2.4,
+   "unit": "m",
+   "source": "DCPR 2034, Reg. 37(1)(b) & NBC 2016 Part 3 Clause 4.5.2",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum clear width of habitable room (approx 7 ft 10 in)."
+  },
+  "habitable_other_area_m2": {
+   "value": 7.5,
+   "unit": "m2",
+   "source": "NBC 2016 Part 3 Clause 8.1.1",
+   "verified": false,
+   "confidence": "medium",
+   "notes": "Where a dwelling has two or more habitable rooms, one must meet habitable_area_m2 and the others may be 7.5 m2 (approx 80.7 sqft)."
+  },
+  "habitable_other_min_width_m": {
+   "value": 2.1,
+   "unit": "m",
+   "source": "NBC 2016 Part 3 Clause 8.1.1",
+   "verified": false,
+   "confidence": "medium",
+   "notes": "Minimum width of the second and further habitable rooms."
+  },
+  "kitchen_area_m2": {
+   "value": 5.5,
+   "unit": "m2",
+   "source": "DCPR 2034, Reg. 37(2)(a) & NBC 2016 Part 3 Clause 4.6.1",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum kitchen area where separate dining is provided (approx 59.2 sqft). Minimum width 1.8m."
+  },
+  "toilet_area_m2": {
+   "value": 2.6,
+   "unit": "m2",
+   "source": "DCPR 2034, Reg. 37(3)(a) & NBC 2016 Part 3 Clause 4.8.1",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum combined bath and WC area (approx 28.0 sqft). For independent WC: 1.1 sqm; independent bath: 1.5 sqm."
+  },
+  "ceiling_height_m": {
+   "value": 2.75,
+   "unit": "m",
+   "source": "DCPR 2034, Reg. 37(1)(c) & NBC 2016 Part 3 Clause 4.5.3",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum clear height from finished floor to ceiling soffit in habitable rooms. For bath/WC: minimum 2.2m."
+  }
+ },
+ "ventilation": {
+  "window_to_floor_ratio": {
+   "value": 0.1,
+   "unit": "ratio",
+   "source": "DCPR 2034, Reg. 37(19) & NBC 2016 Part 8 Clause 4",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Total unobstructed window/ventilator area opening directly to open air must be >= 10% of floor area, with at least 50% openable."
+  }
+ },
+ "doors_mm": {
+  "main": {
+   "value": 1000,
+   "unit": "mm",
+   "source": "NBC 2016 Part 4 / Part 3 Clause 4.12 & DCPR 2034 Reg. 37(18)",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum clear doorway opening width for main entrance door. Height >= 2000 mm."
+  },
+  "habitable": {
+   "value": 900,
+   "unit": "mm",
+   "source": "NBC 2016 Part 3 Clause 4.12.1",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum clear width for internal habitable bedroom doors. Height >= 2000 mm."
+  },
+  "toilet": {
+   "value": 750,
+   "unit": "mm",
+   "source": "NBC 2016 Part 3 Clause 4.12.1",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum clear width for bathroom and water closet doors. Height >= 2000 mm."
+  }
+ },
+ "stair": {
+  "min_width_m": {
+   "value": 0.9,
+   "unit": "m",
+   "source": "DCPR 2034, Reg. 37(18)(b) & NBC 2016 Part 4 Table 7",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum width of interior staircase for single-family residential low-rise."
+  },
+  "max_riser_mm": {
+   "value": 175,
+   "unit": "mm",
+   "source": "DCPR 2034, Reg. 37(18)(c) & NBC 2016 Part 4 Clause 4.4.2.4.3",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Maximum riser height for residential stairs."
+  },
+  "min_tread_mm": {
+   "value": 250,
+   "unit": "mm",
+   "source": "DCPR 2034, Reg. 37(18)(d) & NBC 2016 Part 4 Clause 4.4.2.4.4",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum tread width without nosing for residential stairs."
+  }
+ },
+ "parking": {
+  "car_spaces_per_tenement": {
+   "value": 1.0,
+   "unit": "spaces",
+   "source": "DCPR 2034, Reg. 44, Table 21 (Residential tenement > 100 sqm carpet area)",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Tenements <= 100 sqm require 1 scooter/two-wheeler space; tenements > 100 sqm require 1 car parking space (2.5m x 5.0m)."
+  },
+  "car_stall_size_m": {
+   "value": [
+    2.5,
+    5.0
+   ],
+   "unit": "m",
+   "source": "DCPR 2034, Reg. 44(1)",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Minimum clear dimensions of car parking bay."
+  }
+ },
+ "structural": {
+  "min_column_mm": {
+   "value": 300,
+   "unit": "mm",
+   "source": "IS 456:2000, Cl. 26.5.3.1 & IS 13920:2016, Cl. 7.1.1",
+   "verified": false,
+   "confidence": "high",
+   "notes": "IS 13920:2016 cl. 7.1.1: the smallest column dimension is at least 300 mm or 20 x the largest beam bar diameter (earlier 200 mm). Applies to ductile frames in Zones III-V; Mumbai is Zone III."
+  },
+  "span_depth_ratio": {
+   "value": 16.0,
+   "unit": "ratio",
+   "source": "IS 456:2000, Cl. 23.2.1 (Basic ratio is 20 for simply supported; 16 provides conservative deflection control)",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Effective span-to-depth thumb rule for deflection limit states under residential live loading."
+  },
+  "seismic_zone_factor": {
+   "value": 0.16,
+   "unit": "factor",
+   "source": "IS 1893 (Part 1):2016, Table 3 & Annex E (Mumbai is Zone III)",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Zone III seismic peak ground acceleration factor Z = 0.16."
+  },
+  "basic_wind_speed_ms": {
+   "value": 44.0,
+   "unit": "m/s",
+   "source": "IS 875 (Part 3):2015, Appendix A (Basic wind speed Vb for Mumbai)",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Design peak gust wind speed for 50-year return period."
+  },
+  "drainage_slope": {
+   "value": "1:60 to 1:100",
+   "unit": "gradient",
+   "source": "IS 1742:1992, Cl. 4.3 (Code of practice for building drainage)",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Self-cleansing velocity gradient for 100mm underground soil/waste pipes."
+  }
+ },
+ "site_defaults": {
+  "soil_bearing_kn_m2": {
+   "value": 120.0,
+   "unit": "kN/m2",
+   "source": "Conservative presumptive safe bearing capacity for shallow foundations in Mumbai weathered basalt / clay strata (IS 1904:1986 Table 1)",
+   "verified": false,
+   "confidence": "medium",
+   "notes": "Varies drastically across Mumbai: hard basalt in eastern suburbs reaches 250+ kN/m2; reclaimed coastal mud requires pile foundations."
+  },
+  "annual_rainfall_mm": {
+   "value": 2422.0,
+   "unit": "mm",
+   "source": "India Meteorological Department (IMD) / MCGM Disaster Management Cell normal annual rainfall for Santacruz / Colaba",
+   "verified": false,
+   "confidence": "high",
+   "notes": "Intense tropical monsoon rainfall occurs predominantly between June and September."
+  }
+ },
+ "approval_checklist": [
+  "Property Card (PR Card) / CTS extract from Superintendent of Land Records (dated within 3 months)",
+  "DP Remark (Development Plan 2034 zoning certificate from MCGM Chief Engineer DP)",
+  "City Survey demarcation map / CTSO boundary demarcation certificate",
+  "Advocate 30-year Search Report and Clear Title Certificate",
+  "AutoDCR / BPAMS digital architectural submission by an MCGM-registered Licensed Surveyor / Architect (CoA registered)",
+  "Structural Stability Certificate and design drawings by an MCGM-registered Structural Engineer",
+  "Geotechnical Soil Investigation Report from an accredited materials testing laboratory",
+  "Drainage and Water Supply remarks from MCGM Hydraulic Engineer and Sewerage Department",
+  "Tree Authority NOC (or Tree Officer tree preservation/transplantation undertaking)",
+  "CFO (Chief Fire Officer) Self-Declaration / NOC for residential building <= 15m height",
+  "Receipt of Scrutiny Fees, Development Charges, and Labour Cess payments",
+  "Intimation of Disapproval (IOD) issuance and compliance with 40+ standard pre-construction conditions",
+  "Commencement Certificate (CC) issued by MCGM Executive Engineer (BP) prior to any ground excavation"
+ ],
+ "open_questions": [
+  "Can small plots (< 100 sqm) in congested gaothans or suburban layouts utilize zero-setback dead walls on the rear or side without a formal concession under DCPR 2034 Reg 6(b)?",
+  "Does MCGM currently permit Fungible Compensatory Area (FCA) of 35% on residential independent houses on payment of premium, and is it viable on narrow access roads (< 9m)?",
+  "What is the exact boundary line setback requirement when a plot abuts a DP-designated proposed road widening reservation (Road Line under MMC Act Section 297)?",
+  "Does the local ward require a rainwater harvesting completion certificate as a mandatory precondition for water connection on plots <= 250 sqm?"
+ ],
+ "bands_note": "One band for every plot: farmhouse rules are not banded by road width.",
+ "farmhouse": {
+  "min_plot_m2": {
+   "value": 4047.0,
+   "unit": "m2",
+   "source": "Haryana eco-friendly farmhouse CLU policy 2021",
+   "verified": false,
+   "confidence": "medium",
+   "notes": "One acre; one dwelling unit; pool up to 50 m2."
+  },
+  "coverage_cap_m2": {
+   "value": 800.0,
+   "unit": "m2",
+   "source": "Haryana eco-friendly farmhouse CLU policy 2021",
+   "verified": false,
+   "confidence": "medium",
+   "notes": "Above two acres coverage is a flat 800 m2."
+  },
+  "far_cap_m2": {
+   "value": 1000.0,
+   "unit": "m2",
+   "source": "Haryana eco-friendly farmhouse CLU policy 2021",
+   "verified": false,
+   "confidence": "medium",
+   "notes": "Above two acres built-up is a flat 1000 m2."
+  },
+  "cap_from_m2": {
+   "value": 8094.0,
+   "unit": "m2",
+   "source": "Haryana eco-friendly farmhouse CLU policy 2021",
+   "verified": false,
+   "confidence": "medium",
+   "notes": "The flat caps apply above two acres."
+  }
+ }
+}

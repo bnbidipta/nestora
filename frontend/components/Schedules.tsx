@@ -13,7 +13,9 @@ const floorName = (f: number) => (f === 0 ? 'Ground floor' : f === 1 ? 'First fl
 
 export default function Schedules({ twin }: { twin: HouseTwin }) {
   const s = twin.metadata?.schedules as { openings: { types: OpeningType[] }; areas: Areas } | undefined;
+  const pts = (twin as any).mep_routes?.points as { names: Record<string, string>; rooms: Record<string, Record<string, number>>; total: Record<string, number> } | undefined;  // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!s) return null;
+  const cols = pts ? Object.keys(pts.total).filter((k) => pts.names[k]) : [];
   const th = 'px-2 py-1.5 text-left text-xs font-semibold text-ink';
   const td = 'px-2 py-1.5 text-sm text-ink/90 tabular-nums';
   return (
@@ -55,6 +57,22 @@ export default function Schedules({ twin }: { twin: HouseTwin }) {
         </table>
         <p className="mt-3 text-sm text-ink/80">Plot {s.areas.plot_sqft.toLocaleString('en-IN')} sq.ft · FSI used {s.areas.fsi_used ?? '—'} · ground coverage {s.areas.ground_coverage != null ? `${Math.round(s.areas.ground_coverage * 100)}%` : '—'}</p>
       </div>
+      {pts && cols.length > 0 && (
+        <div className="rounded-2xl border border-line bg-card p-4 lg:col-span-2">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink">Electrical and plumbing points</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead><tr className="border-b border-line"><th className={th}>Room</th>{cols.map((k) => <th key={k} className={th}>{pts.names[k]}</th>)}</tr></thead>
+              <tbody>
+                {Object.entries(pts.rooms).map(([room, c]) => (
+                  <tr key={room} className="border-b border-line/60"><td className={td}>{room}</td>{cols.map((k) => <td key={k} className={td}>{c[k] ?? ''}</td>)}</tr>
+                ))}
+                <tr className="font-semibold"><td className={td}>Total</td>{cols.map((k) => <td key={k} className={td}>{pts.total[k]}</td>)}</tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

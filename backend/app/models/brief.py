@@ -11,8 +11,10 @@ TRADITIONS = ("vaastu", "sthapatya_veda", "mayamatam", "feng_shui", "islamic", "
 class Brief(BaseModel):
     build_type: Literal["new_plot", "renovation", "flat_interior"] = "new_plot"
     city: str = Field(default="mumbai", max_length=40)
-    plot_width_ft: float = Field(default=30, ge=15, le=200)
-    plot_depth_ft: float = Field(default=40, ge=15, le=300)
+    plot_kind: Literal["urban", "farmhouse"] = "urban"  # farmhouse: rural plot, the state's farmhouse rules
+    state: str = Field(default="", max_length=40)  # for a farmhouse: e.g. "haryana"; unknown -> generic farmhouse rules
+    plot_width_ft: float = Field(default=30, ge=15, le=600)  # town plots up to 200 x 300 ft (checked below)
+    plot_depth_ft: float = Field(default=40, ge=15, le=600)
     road_width_m: float = Field(default=9, ge=3, le=60)
     facing: Literal["N", "E", "S", "W"] = "E"
     corner_plot: bool = False
@@ -102,6 +104,8 @@ class Brief(BaseModel):
 
     @model_validator(mode="after")
     def _derive(self):
+        if self.plot_kind == "urban" and (self.plot_width_ft > 200 or self.plot_depth_ft > 300):
+            raise ValueError("A town plot can be up to 200 ft wide and 300 ft long; choose a farmhouse plot for larger land.")
         # extracted: only the shape the extractor produces (brief field -> short scalar, or a small list/dict of them)
         ok = lambda v: isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) <= 120)
         self.extracted = {k: v for k, v in self.extracted.items() if k in type(self).model_fields and k != "extracted" and (

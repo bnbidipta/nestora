@@ -93,6 +93,8 @@ export type Strictness = 'off' | 'soft' | 'strict';
 export interface Brief {
   build_type: 'new_plot' | 'renovation' | 'flat_interior';
   city: string;
+  plot_kind: 'urban' | 'farmhouse';
+  state: string;
   plot_width_ft: number;
   plot_depth_ft: number;
   road_width_m: number;

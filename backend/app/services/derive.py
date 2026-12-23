@@ -246,6 +246,7 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
     st = style_for(brief, cand)
     if look.exterior(st, brief.exterior)["facade_layout"] == "symmetric":
         geometry.symmetric_front(geo)
+    geometry.align_windows(geo)  # upper windows over the ones below
     twin.floors = build_floors(brief, cand, geo)
     twin.structure = build_structure(brief, cand)
     geometry.avoid_columns(geo, [(c.x * FT, c.y * FT, max(c.size_mm, c.size_y_mm or c.size_mm) / 2000) for c in twin.structure.columns])

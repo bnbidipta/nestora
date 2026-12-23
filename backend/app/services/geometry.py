@@ -391,6 +391,32 @@ def avoid_columns(geo: Geometry, columns) -> int:
     return moved
 
 
+def _along(w) -> Tuple[bool, float, float]:
+    """(horizontal, start, direction) of a wall line: openings sit at start + direction * offset along it."""
+    horiz = abs(w.y1 - w.y0) < 1e-6
+    return horiz, (w.x0 if horiz else w.y0), math.copysign(1, (w.x1 - w.x0) if horiz else (w.y1 - w.y0))
+
+
+def _centre(walls, o) -> float:
+    _, s0, sg = _along(walls[o.wall])
+    return s0 + sg * (o.offset_m + o.width_m / 2)
+
+
+def _slide(geo: Geometry, walls, o, target: float) -> int:
+    """Move one opening along its own wall toward a centre position, within free space; it keeps its size."""
+    w = walls[o.wall]
+    _, s0, sg = _along(w)
+    want = (target - s0) * sg - o.width_m / 2
+    fits = [(a, b) for a, b in _free(w, [x for x in geo.openings if x is not o]) if b - a >= o.width_m - EPS]
+    if not fits:
+        return 0
+    a, b = min(fits, key=lambda ab: max(ab[0] - want, 0, want - (ab[1] - o.width_m)))
+    new = round(min(max(want, a), b - o.width_m), 3)
+    moved = abs(new - o.offset_m) > 0.01
+    o.offset_m = new
+    return int(moved)
+
+
 def symmetric_front(geo: Geometry) -> int:
     """Symmetric front: on each floor the front windows slide toward evenly spaced bays across the front and the street
     door toward the middle. Each opening keeps its size and stays on its own wall in free space, so the rooms and the
@@ -398,35 +424,40 @@ def symmetric_front(geo: Geometry) -> int:
     Returns how many openings moved."""
     walls = {w.id: w for w in geo.walls}
     front = [w for w in geo.walls if w.faces == "front" and w.kind == "wall"]
-
-    def centre(o):  # absolute x of an opening's centre on its (horizontal) front wall
-        w = walls[o.wall]
-        return w.x0 + math.copysign(1, w.x1 - w.x0) * (o.offset_m + o.width_m / 2)
-
-    def slide(o, target):
-        w = walls[o.wall]
-        want = (target - w.x0) * math.copysign(1, w.x1 - w.x0) - o.width_m / 2
-        fits = [(a, b) for a, b in _free(w, [x for x in geo.openings if x is not o]) if b - a >= o.width_m - EPS]
-        if not fits:
-            return 0
-        a, b = min(fits, key=lambda ab: max(ab[0] - want, 0, want - (ab[1] - o.width_m)))
-        new = round(min(max(want, a), b - o.width_m), 3)
-        moved = abs(new - o.offset_m) > 0.01
-        o.offset_m = new
-        return int(moved)
-
     n_moved = 0
     for f in sorted({w.floor for w in front}):
         fw = [w for w in front if w.floor == f]
         X0, X1 = min(min(w.x0, w.x1) for w in fw), max(max(w.x0, w.x1) for w in fw)
         ids = {w.id for w in fw}
-        wins = sorted((o for o in geo.openings if o.wall in ids and o.kind == "window"), key=centre)
+        wins = sorted((o for o in geo.openings if o.wall in ids and o.kind == "window"), key=lambda o: _centre(walls, o))
         for i, o in enumerate(wins):
-            n_moved += slide(o, X0 + (i + 0.5) * (X1 - X0) / len(wins))
+            n_moved += _slide(geo, walls, o, X0 + (i + 0.5) * (X1 - X0) / len(wins))
         door = next((o for o in geo.openings if o.wall in ids and o.kind == "door" and None in o.connects), None)
         if door:
-            n_moved += slide(door, (X0 + X1) / 2)
+            n_moved += _slide(geo, walls, door, (X0 + X1) / 2)
     return n_moved
+
+
+ALIGN_M = 1.5  # an upper window within this of one below on the same face slides over it
+
+
+def align_windows(geo: Geometry) -> int:
+    """Windows stacked floor over floor, as an architect composes a facade: on every outside face, an upper-floor window
+    whose centre is within ALIGN_M of a window on the floor below slides to sit over it (free wall space allowing).
+    Sizes, walls and rooms are unchanged. Returns how many moved."""
+    walls = {w.id: w for w in geo.walls}
+    faced = lambda o: walls[o.wall].faces if o.wall in walls else None
+    wins = [o for o in geo.openings if o.kind == "window" and faced(o)]
+    n = 0
+    for o in sorted(wins, key=lambda o: o.floor):
+        below = [x for x in wins if x.floor == o.floor - 1 and faced(x) == faced(o)]
+        if not below:
+            continue
+        c = _centre(walls, o)
+        near = min(below, key=lambda x: abs(_centre(walls, x) - c))
+        if 0.01 < abs(_centre(walls, near) - c) <= ALIGN_M:
+            n += _slide(geo, walls, o, _centre(walls, near))
+    return n
 
 
 def _linked_to_street(ops: List[Opening], f: int) -> set:

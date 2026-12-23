@@ -169,8 +169,7 @@ def set_override(house_id: str, body: OverrideIn, user: Optional[str] = Depends(
     if body.rule in pack.SAFETY_LOCKED:
         raise HTTPException(status_code=422, detail=f"{body.rule} is a safety rule and can't be overridden.")
     twin = _twin(house_id)
-    b = twin.metadata.get("brief") or {}
-    r = pack.rules(b.get("plot_width_ft", 30) * pack.FT, b.get("plot_depth_ft", 40) * pack.FT, b.get("road_width_m", 9), b.get("city", "mumbai"))
+    r = pack.for_brief(orchestrator.brief_of(twin))
     if body.rule not in r or not isinstance(r[body.rule], (int, float)):
         raise HTTPException(status_code=422, detail=f"Unknown rule: {body.rule}")
     if body.value is not None and len(body.reason.strip()) < 10:
@@ -702,6 +701,14 @@ def _dxf(twin, name: str, anonymous: bool = False):
                  f"PLOT {a['plot_m2']} m2 ({a['plot_sqft']} SQ.FT)  FSI USED {a['fsi_used']}  GROUND COVERAGE {a['ground_coverage']}"]
         for k, row in enumerate(rows):
             text("SCHEDULE", 0, ay0 - 0.45 * (k + 1), 0.2, row)
+        pts = (twin.mep_routes or {}).get("points")
+        if pts:  # electrical and plumbing points per room, then totals
+            py0 = ay0 - 0.45 * (len(rows) + 2)
+            text("SCHEDULE", 0, py0, 0.35, "ELECTRICAL AND PLUMBING POINTS")
+            lines_ = [f"{room.upper()}: " + ", ".join(f"{n} {pts['names'].get(k, k)}" for k, n in c.items()) for room, c in pts["rooms"].items()]
+            lines_.append("TOTAL: " + ", ".join(f"{n} {pts['names'].get(k, k)}" for k, n in pts["total"].items()))
+            for k, row in enumerate(lines_):
+                text("SCHEDULE", 0, py0 - 0.45 * (k + 1), 0.2, row[:160])
     if geo is not None:  # the section beside the plans: levels, slabs, the courtyard or void, the noon sun
         from backend.app.services import section
         sec = section.build(geo, md.get("city", "mumbai"), {"North": "N", "South": "S", "East": "E", "West": "W"}.get(twin.plot.orientation, "E"))

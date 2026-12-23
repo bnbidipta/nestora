@@ -91,3 +91,29 @@ def test_villa_programme_adds_the_architects_rooms():
     beds = [x["id"] for x in rooms if x["type"].startswith("bedroom")]
     assert {f"dress_{b_}" for b_ in beds} <= {x["id"] for x in rooms}  # a dressing room for every bedroom
     assert "deck" in generator.NON_FSI
+
+
+def test_upper_windows_stack_over_the_ones_below():
+    from backend.app.models.twin import Geometry, Opening, Wall
+    from backend.app.services import geometry
+    mk = lambda f: Wall(id=f"w{f}", floor=f, x0=0, y0=0, x1=10, y1=0, thickness_m=0.23, sides=[None, "r"], faces="front")
+    win = lambda i, f, off: Opening(id=i, kind="window", floor=f, wall=f"w{f}", offset_m=off, width_m=1.2, height_m=1.2,
+                                    sill_m=0.9, clear_width_m=1.2, connects=["r", None])
+    lo, hi = win("a", 0, 2.0), win("b", 1, 3.0)
+    geo = Geometry.model_construct(walls=[mk(0), mk(1)], openings=[lo, hi])
+    assert geometry.align_windows(geo) == 1 and hi.offset_m == lo.offset_m
+
+
+def test_farmhouse_rules_by_state_with_a_generic_fallback():
+    from backend.app.services import pack
+    har = pack.for_brief(Brief(plot_width_ft=300, plot_depth_ft=300, plot_kind="farmhouse", state="Haryana"))
+    gen = pack.for_brief(Brief(plot_width_ft=300, plot_depth_ft=300, plot_kind="farmhouse", state="kerala"))
+    assert "Haryana" in har["city"] and "generic" in gen["city"]
+    assert har["setback_front_m"] == 15 and har["coverage_max_m2"] == 800  # over two acres: flat caps
+    env = pack.envelope(300 * pack.FT, 300 * pack.FT, har)
+    assert abs(env["area_m2"] - 800) < 1  # footprint held to the coverage
+    small = pack.for_brief(Brief(plot_width_ft=120, plot_depth_ft=113, plot_kind="farmhouse", state="haryana"))
+    assert any("minimum for a farmhouse" in a for a in small["band_assumptions"])
+    import pytest
+    with pytest.raises(ValueError):
+        Brief(plot_width_ft=250, plot_depth_ft=200)  # a town plot keeps its size limit
