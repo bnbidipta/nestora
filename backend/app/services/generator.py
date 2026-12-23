@@ -51,7 +51,7 @@ TYPES: Dict[str, Dict[str, Any]] = {
     "dress":          {"zone": "rear",   "min_w": 1.5, "area": 3.5, "weight": 0.3, "hab": False, "ext": False},
     "mud":            {"zone": "rear",   "min_w": 1.5, "area": 3.5, "weight": 0.2, "hab": False, "ext": True},
     "pantry":         {"zone": "rear",   "min_w": 1.2, "area": 2.5, "weight": 0.2, "hab": False, "ext": False},
-    "kitchen_work":   {"zone": "rear",   "min_w": 1.8, "area": 5.0, "weight": 0.4, "hab": False, "ext": True, "wet": True},
+    "kitchen_work":   {"zone": "rear",   "min_w": 1.8, "area": "kitchen", "weight": 0.4, "hab": False, "ext": True, "wet": True},
     "gym":            {"zone": "rear",   "min_w": 2.4, "area": 9.0, "weight": 0.6, "hab": True, "ext": True},
     "deck":           {"zone": "rear",   "min_w": 2.4, "area": 8.0, "weight": 0.3, "hab": False, "ext": True},
     "utility":        {"zone": "middle", "min_w": 0.9, "area": 0.0, "weight": 0.0, "hab": False, "ext": False, "aspect": 99},
@@ -95,11 +95,15 @@ def _min_area(t: str, r: Dict[str, Any]) -> float:
 def _room(rid: str, t: str, floor: int, prio: int, r: Dict[str, Any]) -> Dict[str, Any]:
     spec = TYPES[t]
     return {"id": rid, "type": t, "floor": floor, "prio": prio, "zone": spec["zone"],
-            "min_w": spec.get("min_w", 0), "min_d": spec.get("min_d", 0), "min_area": _min_area(t, r),
+            "min_w": spec.get("min_w", 0), "min_d": spec.get("min_d", 0),
+            "min_area": max(_min_area(t, r), FARM_MIN.get(t, 0) * 0.85 if r.get("farmhouse") else 0),
             "weight": spec.get("weight", 0), "hab": spec["hab"], "ext": spec["ext"], "wet": spec.get("wet", False),
             **({"max_area": round((MAX_AREA.get(t) or 30.0) * FARM_X, 1)} if r.get("farmhouse") and t not in ("stair", "lift") else {})}
 
 
+# room sizes from a practising architect's farmhouse set (m2): the floor a farmhouse room starts from, 15% leeway
+FARM_MIN = {"living": 50.0, "bedroom_master": 35.0, "bedroom": 17.5, "bedroom_elder": 17.5, "kitchen": 24.0,
+            "kitchen_work": 7.6, "dress": 5.0, "mud": 9.8, "pantry": 6.0, "toilet": 5.2, "lounge": 21.0, "gym": 20.0}
 FARM_X = 1.7  # farmhouse rooms run larger: the architect's villa set had a 26x21 ft living and a 26x14.5 ft master
 
 
