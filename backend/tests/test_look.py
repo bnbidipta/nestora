@@ -40,3 +40,32 @@ def test_judge_catches_too_tall_roof():
 
 def test_flat_styles_lead_with_terraces():
     assert look.order(["minimalist"])[0] in ("terrace", "stepped")
+
+
+def _cand(arch="terrace"):
+    return {"id": "t", "floors": 2, "look_archetype": arch, "envelope": {"width_m": 9.2, "depth_m": 13.8},
+            "rules": {"max_height_m": 15.0, "setback_front_m": 3.0, "setback_side_m": 1.5, "setback_rear_m": 1.5}}
+
+
+def test_shape_choices_override_the_archetype_and_style():
+    from types import SimpleNamespace
+    from backend.app.services import derive
+    st = derive.styles()["farmhouse"]
+    lk = look.build(SimpleNamespace(styles=["farmhouse"], exterior={}), _cand(), st)
+    assert lk["roof"]["form"] == "gable" and lk["exterior"]["porch"] == "wrap_around" and lk["exterior"]["porch_side_m"] > 0
+    own = {"roof_form": "low_hip", "dormers": "gable_dormers", "facade_layout": "symmetric", "porch": "front"}
+    lk = look.build(SimpleNamespace(styles=["farmhouse"], exterior=own), _cand(), st)  # mix and match: user's shape wins
+    assert lk["roof"]["form"] == "hip" and lk["roof"]["pitch_deg"] <= 18 and lk["roof"]["dormers"] and lk["facade"]["symmetric"]
+    assert lk["exterior"]["porch_side_m"] == 0
+    flat = look.build(SimpleNamespace(styles=["farmhouse"], exterior={"roof_form": "flat"}), _cand("sloped"), st)
+    assert flat["roof"]["form"] == "flat" and flat["archetype"] == "terrace"
+
+
+def test_symmetric_front_centres_the_street_door():
+    from backend.app.models.twin import Geometry, Opening, Wall
+    w = Wall(id="w", floor=0, x0=0, y0=0, x1=10, y1=0, thickness_m=0.23, sides=[None, "living"], faces="front")
+    door = Opening(id="d", kind="door", floor=0, wall="w", offset_m=1.0, width_m=1.0, height_m=2.1, clear_width_m=0.9, connects=["living", None])
+    geo = Geometry.model_construct(walls=[w], openings=[door])  # only walls and openings matter here
+    from backend.app.services import geometry
+    assert geometry.symmetric_front(geo) == 1
+    assert abs(door.offset_m + door.width_m / 2 - 5.0) < 0.01

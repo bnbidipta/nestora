@@ -225,6 +225,10 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
     twin.family.faith = ",".join(f"{k}:{v}" for k, v in brief.traditions.items())
     twin.budget.total_budget_inr = brief.budget_inr
     geo = geometry.build(brief, cand, revision=twin.metadata.get("design_revision", 0))
+    from backend.app.services import look  # look reads the style catalogue from this module
+    st = style_for(brief, cand)
+    if look.exterior(st, brief.exterior)["facade_layout"] == "symmetric":
+        geometry.symmetric_front(geo)
     twin.floors = build_floors(brief, cand, geo)
     twin.structure = build_structure(brief, cand)
     geometry.avoid_columns(geo, [(c.x * FT, c.y * FT, max(c.size_mm, c.size_y_mm or c.size_mm) / 2000) for c in twin.structure.columns])
@@ -239,8 +243,6 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
                    aggregate_tons=q["aggregate_tons"], bricks_count=round(q["bricks"]),
                    cost_breakdown={k: float(v) for k, v in exp.items() if k != "total"},
                    total_cost_inr=float(exp["total"]), monthly_emi_inr=round(emi(0.8 * exp["total"])))
-    st = style_for(brief, cand)
-    from backend.app.services import look  # look reads the style catalogue from this module
     twin.metadata["look"] = look.build(brief, cand, st)
     twin.style = StyleInfo(primary_style=st["id"], secondary_style=next((x for x in brief.styles if x != st["id"]), st["compatible"][0]),
                            mix_pct="70/30", taste_vector=twin.style.taste_vector)

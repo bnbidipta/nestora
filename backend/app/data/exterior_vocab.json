@@ -69,6 +69,25 @@
       "railing_wall": "Wall with railing on top",
       "picket": "Picket fence",
       "open_lawn": "Open, no wall"
+    }},
+    "roof_form": {"label": "Roof shape", "options": {
+      "auto": "Follow the design",
+      "flat": "Flat terrace",
+      "gable": "Gable (two slopes)",
+      "hip": "Hip (four slopes)",
+      "low_hip": "Low wide hip, deep eaves"
+    }},
+    "dormers": {"label": "Roof windows", "options": {
+      "none": "None",
+      "gable_dormers": "Dormers in the front slope"
+    }},
+    "facade_layout": {"label": "Front facade", "options": {
+      "as_planned": "As the rooms need",
+      "symmetric": "Symmetric, door in the middle"
+    }},
+    "porch": {"label": "Porch", "options": {
+      "front": "Front only",
+      "wrap_around": "Wrap-around (front and side)"
     }}
   }
 }

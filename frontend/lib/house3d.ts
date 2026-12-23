@@ -14,7 +14,7 @@ export interface Tri { kind: 'roof' | 'gable'; p: number[] }
 /** The architecture from the backend (services/look.py); metres. */
 export interface Look {
   archetype: 'terrace' | 'sloped' | 'stepped' | 'mixed';
-  roof: { form: 'flat' | 'gable' | 'hip'; pitch_deg: number; eave_m: number; tile: string; cover: number; material?: string };
+  roof: { form: 'flat' | 'gable' | 'hip'; pitch_deg: number; eave_m: number; tile: string; cover: number; material?: string; dormers?: boolean };
   terrace: { usable: boolean; parapet_m: number; pergola: boolean; garden: boolean; tank: boolean; mumty: boolean; pavilion: number };
   shading: { chhajja_m: number; jaali: boolean; fins: boolean };
   facade: { plinth_m: number; wall: string; accent: string; wood: string; rail: string; band: boolean };
@@ -24,6 +24,7 @@ export interface Look {
 export interface Exterior {
   wall: string[]; window: string; frame: string; entrance: string; railing: string; roof_material: string; trim: string; boundary: string;
   wall_colour: string; accent_colour: string; porch_m: number;
+  roof_form?: string; dormers?: string; facade_layout?: string; porch?: string; porch_side_m?: number;
 }
 interface Opening { a: number; b: number; bottom: number; top: number }
 type Side = 'front' | 'rear' | 'left' | 'right';
@@ -270,6 +271,7 @@ export function buildHouse(floors: FloorIn[], doorWall: (room: string) => string
     roofTop = z;
     if (cover > 0) {
       tris.push(...pitched(x0, yCut, x1, y1, z, form, pitch, eave));
+      if (look.roof.dormers) dormers(boxes, tris, x0, yCut, x1, y1, z, pitch);
       roofTop = Math.max(roofTop, z + (Math.min(x1 - x0, y1 - yCut) / 2) * Math.tan(pitch * deg));
     }
     if (cover < 1) {
@@ -362,6 +364,31 @@ export function buildHouse(floors: FloorIn[], doorWall: (room: string) => string
   return { boxes, tris, levels, roofZ: base + SLAB, roofTop };
 }
 
+/** Gable dormers in a roof slope: small walled boxes with a window and their own gable roof, set back from the eave,
+ * evenly spaced. On the front slope when the ridge runs along the street, else on the right-hand slope (the one the
+ * street view sees). Only where the roof is tall enough to hold them. */
+function dormers(boxes: Box[], tris: Tri[], x0: number, y0: number, x1: number, y1: number, z: number, pitch: number) {
+  const front = x1 - x0 >= y1 - y0;
+  // u along the ridge, v from the eave side into the roof; map back to plan x/y
+  const [uLen, half] = front ? [x1 - x0, (y1 - y0) / 2] : [y1 - y0, (x1 - x0) / 2];
+  const k = Math.tan((pitch * Math.PI) / 180), W = 4.5, D = 5, H = 5;
+  if (half * k < H + 3) return;
+  const at = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, kind: Kind, out?: Box['out']): Box =>
+    front ? { kind, x0: x0 + u0, x1: x0 + u1, y0: y0 + v0, y1: y0 + v1, z0, z1, up: true, out }
+      : { kind, x0: x1 - v1, x1: x1 - v0, y0: y0 + u0, y1: y0 + u1, z0, z1, up: true, out };
+  const n = Math.max(1, Math.min(3, Math.floor(uLen / 12)));
+  const v0 = 1.5, v1 = v0 + D, sill = 1.5 + k * 1.5;
+  for (let i = 0; i < n; i++) {
+    const c = ((i + 0.5) * uLen) / n, a = c - W / 2, b = c + W / 2;
+    boxes.push(at(a, a + 0.4, v0, v1, z, z + H, 'wall'), at(b - 0.4, b, v0, v1, z, z + H, 'wall'),
+      at(a, b, v0, v0 + 0.4, z, z + sill, 'wall', front ? 'y-' : 'x+'),
+      at(a + 0.6, b - 0.6, v0 + 0.1, v0 + 0.2, z + sill, z + H - 0.4, 'glass'),
+      at(a + 0.4, b - 0.4, v0 - 0.05, v0 + 0.15, z + H - 0.4, z + H, 'frame'));
+    const r = at(a, b, v0, v1, 0, 0, 'wall');
+    tris.push(...pitched(r.x0, r.y0, r.x1, r.y1, z + H, 'gable', 40, 0.4));
+  }
+}
+
 /** Entrance porch, trims and the compound wall, from the exterior choices. Plan feet. */
 function exteriorExtras(boxes: Box[], ex: Exterior, g: { base: number; height: number; bbox: [number, number, number, number] },
   levels: { base: number; height: number; bbox: [number, number, number, number] }[], door: { a: number; b: number; c: number } | null,
@@ -369,7 +396,19 @@ function exteriorExtras(boxes: Box[], ex: Exterior, g: { base: number; height: n
   const [a0, b0, a1, b1] = g.bbox, H = g.height, P = ex.porch_m * M;
   const dc = door ? (door.a + door.b) / 2 : (a0 + a1) / 2, yf = door?.c ?? b0;
   const col = (x: number, y: number, s = 1) => boxes.push({ kind: 'column', x0: x - s / 2, x1: x + s / 2, y0: y - s / 2, y1: y + s / 2, z0: 0, z1: H - 0.6 });
-  switch (ex.entrance) {
+  if (ex.porch === 'wrap_around' && P >= 2) {  // verandah across the front and down the right side, one roof
+    const S = (ex.porch_side_m ?? 0) * M, sy1 = b0 + (b1 - b0) * 0.6;
+    boxes.push({ kind: 'porchfloor', x0: a0, x1: a1 + S, y0: b0 - P, y1: b0, z0: -0.5, z1: 0.3 });
+    const n = Math.max(2, Math.round((a1 - a0) / 9));
+    for (let i = 0; i <= n; i++) col(a0 + 0.6 + ((a1 - a0 - 1.2) * i) / n, b0 - P + 0.6, 0.8);
+    boxes.push({ kind: 'canopy', x0: a0 - 0.5, x1: a1 + S + 0.5, y0: b0 - P - 0.5, y1: b0, z0: H - 0.6, z1: H - 0.1, colour: 'roof' });
+    if (S >= 2) {
+      boxes.push({ kind: 'porchfloor', x0: a1, x1: a1 + S, y0: b0, y1: sy1, z0: -0.5, z1: 0.3 });
+      const m = Math.max(1, Math.round((sy1 - b0) / 9));
+      for (let i = 1; i <= m; i++) col(a1 + S - 0.6, b0 - P + 0.6 + ((sy1 - b0 + P - 1.2) * i) / m, 0.8);
+      boxes.push({ kind: 'canopy', x0: a1, x1: a1 + S + 0.5, y0: b0, y1: sy1, z0: H - 0.6, z1: H - 0.1, colour: 'roof' });
+    }
+  } else switch (ex.entrance) {
     case 'simple_canopy':
       boxes.push({ kind: 'canopy', x0: dc - 3, x1: dc + 3, y0: yf - 3, y1: yf, z0: DOOR_H + 0.4, z1: DOOR_H + 0.8 });
       break;

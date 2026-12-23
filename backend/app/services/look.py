@@ -45,7 +45,15 @@ OVERRIDES: Dict[str, Dict[str, Any]] = {
     "modern_indian_villa": {"w": (4, 0.3, 4, 1.5), "chhajja_m": 1.0, "garden": True},
     "tropical_brutalist": {"w": (3, 0.5, 3, 2), "garden": True, "chhajja_m": 0.9},
     "nordic_barn": {"w": (0.3, 5, 0.5, 1), "pitch": 40, "eave_m": 0.1},
-    "cape_cod": {"w": (0.3, 5, 0.5, 1), "pitch": 40, "eave_m": 0.3},
+    "cape_cod": {"w": (0.3, 5, 0.5, 1), "pitch": 40, "eave_m": 0.3, "roof": "gable", "dormers": "gable_dormers"},
+    # form-driven styles: the shape is the style (a style LoRA can't add it to the wrong shape)
+    "farmhouse": {"w": (0.3, 5, 0.5, 1), "pitch": 32, "roof": "gable", "porch": "wrap_around"},
+    "georgian": {"w": (0.5, 5, 0.5, 1), "pitch": 30, "roof": "hip", "facade": "symmetric"},
+    "french_provincial": {"w": (0.5, 5, 0.5, 1), "pitch": 40, "roof": "hip", "facade": "symmetric"},
+    "spanish_colonial": {"w": (0.5, 4, 1, 2), "pitch": 22, "roof": "gable"},
+    "prairie": {"w": (0.5, 5, 0.5, 1), "roof": "low_hip", "eave_m": 1.2},
+    "ranch": {"w": (0.5, 5, 0.5, 1), "roof": "low_hip", "porch": "wrap_around"},
+    "english_cottage": {"w": (0.3, 5, 0.5, 1), "pitch": 40, "roof": "gable", "dormers": "gable_dormers"},
     "glass_box": {"w": (5, 0.3, 3, 1), "chhajja_m": 0.9},
     "desert_modern": {"w": (4, 0.5, 3, 1), "chhajja_m": 1.2},
 }
@@ -86,6 +94,9 @@ def exterior(st: Dict[str, Any], overrides: Dict[str, Any]) -> Dict[str, Any]:
                                       "entrance": "simple_canopy", "railing": "ms_bars", "roof_material": "concrete_flat",
                                       "trim": "none", "boundary": "solid_wall_gate"})
     e["wall_colour"], e["accent_colour"] = st["palette"]["wall"], st["palette"]["accent"]
+    p = prior(st)  # shape defaults: the style's own when it has one, else the design decides
+    for k, pk, d in (("roof_form", "roof", "auto"), ("dormers", "dormers", "none"), ("facade_layout", "facade", "as_planned"), ("porch", "porch", "front")):
+        e.setdefault(k, p.get(pk, d))
     e.update(valid_overrides(overrides))
     return e
 
@@ -144,6 +155,14 @@ def build(brief, cand: Dict[str, Any], st: Dict[str, Any]) -> Dict[str, Any]:
     walls_top = PLINTH_M + cand["floors"] * FLOOR_M
     pitch = p["pitch"]
     rise = lambda pt: (span / 2) * math.tan(math.radians(pt))
+    ex = exterior(st, getattr(brief, "exterior", {}) or {})
+    ro = ex["roof_form"]  # the user's or the style's roof shape wins over the archetype picked for variety
+    if ro == "flat" and arch in ("sloped", "mixed"):
+        arch = "terrace"
+    elif ro in ("gable", "hip", "low_hip") and arch not in ("sloped", "mixed"):
+        arch = "sloped"
+    if ro == "low_hip":
+        pitch = min(pitch, 18)
     pitched = arch in ("sloped", "mixed")
     if pitched:  # lower the pitch to fit the height limit; drop to a flat terrace if even 15 degrees does not fit
         while pitch > 15 and walls_top + rise(pitch) > r["max_height_m"]:
@@ -151,27 +170,31 @@ def build(brief, cand: Dict[str, Any], st: Dict[str, Any]) -> Dict[str, Any]:
         if walls_top + rise(pitch) > r["max_height_m"]:
             arch, pitched = "terrace", False
     max_proj = max(0.0, min(r["setback_side_m"], r["setback_front_m"], r["setback_rear_m"]) - 0.3)
-    eave = round(min(p["eave_m"], max_proj), 2)
+    eave = round(min(max(p["eave_m"], 1.2) if ro == "low_hip" else p["eave_m"], max_proj), 2)
+    form = {"gable": "gable", "hip": "hip", "low_hip": "hip"}.get(ro, "hip" if span > 7 else "gable")
     pal = st["palette"]
-    ex = exterior(st, getattr(brief, "exterior", {}) or {})
     roof_mat = ex["roof_material"]
     if pitched and roof_mat in ("concrete_flat", "green_roof"):
         roof_mat = "mangalore_tile"  # a pitched roof needs a roof covering; flat-only choices apply to the terrace parts
-    # entrance porch projects into the front setback, kept 0.3 m short of the plot line
-    porch = round(min(2.0, max(0.0, r["setback_front_m"] - 0.3)), 2) if ex["entrance"] in ("portico_columns", "verandah", "pergola", "arched_porch") else 0
+    wrap = ex["porch"] == "wrap_around"
+    # entrance porch projects into the front setback, kept 0.3 m short of the plot line; a wrap-around one also
+    # runs down the right side, within the side setback
+    porch = round(min(2.0, max(0.0, r["setback_front_m"] - 0.3)), 2) if wrap or ex["entrance"] in ("portico_columns", "verandah", "pergola", "arched_porch") else 0
+    porch_side = round(min(2.0, max(0.0, r["setback_side_m"] - 0.3)), 2) if wrap else 0
     rail = {"glass": "glass", "jaali": "jaali"}.get(ex["railing"], "ms")
     return {
         "archetype": arch,
         "style": st["id"],
-        "roof": {"form": ("hip" if span > 7 else "gable") if pitched else "flat", "pitch_deg": pitch if pitched else 0,
+        "roof": {"form": form if pitched else "flat", "dormers": pitched and ex["dormers"] == "gable_dormers", "pitch_deg": pitch if pitched else 0,
                  "eave_m": eave if pitched else 0, "tile": TILE.get(roof_mat, p["tile"]), "material": roof_mat, "cover": 1.0 if arch == "sloped" else 0.55 if arch == "mixed" else 0},
         "terrace": {"usable": arch != "sloped", "parapet_m": 1.05, "pergola": arch in ("terrace", "stepped"),
                     "garden": arch != "sloped" and (p["garden"] or arch in ("terrace", "mixed")), "tank": True,
                     "mumty": arch != "sloped", "pavilion": 0.45 if arch == "stepped" else 0},
         "shading": {"chhajja_m": round(min(p["chhajja_m"], max_proj), 2), "jaali": bool(p["jaali"]), "fins": arch == "stepped"},
         "facade": {"plinth_m": PLINTH_M, "wall": ex["wall_colour"], "accent": ex["accent_colour"], "wood": pal.get("wood", "#7A4E2D"),
-                   "rail": rail, "band": ex["trim"] in ("floor_band", "cornice") or arch in ("terrace", "stepped")},
-        "exterior": {**ex, "porch_m": porch},
+                   "rail": rail, "band": ex["trim"] in ("floor_band", "cornice") or arch in ("terrace", "stepped"),
+                   "symmetric": ex["facade_layout"] == "symmetric"},
+        "exterior": {**ex, "porch_m": porch, "porch_side_m": porch_side},
         "height_m": round(walls_top + (rise(pitch) if pitched else 1.05), 2),
     }
 

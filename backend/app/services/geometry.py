@@ -377,6 +377,44 @@ def avoid_columns(geo: Geometry, columns) -> int:
     return moved
 
 
+def symmetric_front(geo: Geometry) -> int:
+    """Symmetric front: on each floor the front windows slide toward evenly spaced bays across the front and the street
+    door toward the middle. Each opening keeps its size and stays on its own wall in free space, so the rooms and the
+    daylight they need are unchanged; where a wall has no room for the bay, the opening goes as close as it can.
+    Returns how many openings moved."""
+    walls = {w.id: w for w in geo.walls}
+    front = [w for w in geo.walls if w.faces == "front" and w.kind == "wall"]
+
+    def centre(o):  # absolute x of an opening's centre on its (horizontal) front wall
+        w = walls[o.wall]
+        return w.x0 + math.copysign(1, w.x1 - w.x0) * (o.offset_m + o.width_m / 2)
+
+    def slide(o, target):
+        w = walls[o.wall]
+        want = (target - w.x0) * math.copysign(1, w.x1 - w.x0) - o.width_m / 2
+        fits = [(a, b) for a, b in _free(w, [x for x in geo.openings if x is not o]) if b - a >= o.width_m - EPS]
+        if not fits:
+            return 0
+        a, b = min(fits, key=lambda ab: max(ab[0] - want, 0, want - (ab[1] - o.width_m)))
+        new = round(min(max(want, a), b - o.width_m), 3)
+        moved = abs(new - o.offset_m) > 0.01
+        o.offset_m = new
+        return int(moved)
+
+    n_moved = 0
+    for f in sorted({w.floor for w in front}):
+        fw = [w for w in front if w.floor == f]
+        X0, X1 = min(min(w.x0, w.x1) for w in fw), max(max(w.x0, w.x1) for w in fw)
+        ids = {w.id for w in fw}
+        wins = sorted((o for o in geo.openings if o.wall in ids and o.kind == "window"), key=centre)
+        for i, o in enumerate(wins):
+            n_moved += slide(o, X0 + (i + 0.5) * (X1 - X0) / len(wins))
+        door = next((o for o in geo.openings if o.wall in ids and o.kind == "door" and None in o.connects), None)
+        if door:
+            n_moved += slide(door, (X0 + X1) / 2)
+    return n_moved
+
+
 def _linked_to_street(ops: List[Opening], f: int) -> set:
     """Spaces on floor f already joined to the street by a front door and archways."""
     seen, todo = set(), [o.connects[0] for o in ops if o.floor == f and o.connects[1] is None]
