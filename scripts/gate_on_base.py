@@ -12,12 +12,14 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from train_all_loras import DATA, KERNEL, OUT, PARENT, kaggle  # noqa: E402
 
 KID = "bnbidipta/nestora-style-gate"
 
 
-HOUSES = os.path.join(PARENT, "temp", "style-houses")  # from scripts/style_test_houses.py + the dev-bake page
+HOUSES = os.path.join(PARENT, "temp", "style-houses2")  # from scripts/style_test_houses.py + the dev-bake page
+TWINS = os.path.join(os.path.dirname(KERNEL), "..", "..", "..", "frontend", "public", "_style_twins.json")
 
 
 def gate(style, own_house=False):
@@ -34,6 +36,13 @@ def gate(style, own_house=False):
     shutil.copy(os.path.join(OUT, style, f"{style}.safetensors"), d)
     if own_house:
         shutil.copytree(os.path.join(HOUSES, f"house_{style}"), os.path.join(d, f"house_{style}"))
+        from backend.app.services import photo  # the photo prompt production would use for this house
+        look_ = json.load(open(TWINS, encoding="utf-8"))[f"house_{style}"]["metadata"]["look"]
+        open(os.path.join(d, f"house_{style}", "prompt.txt"), "w", encoding="utf-8").write(photo.prompt_for(look_))
+        for img in sorted(os.listdir(os.path.join(DATA, style, "img")))[:4]:  # the judge's calibration photos
+            if img.endswith(".jpg"):
+                os.makedirs(os.path.join(d, "img"), exist_ok=True)
+                shutil.copy(os.path.join(DATA, style, "img", img), os.path.join(d, "img", img))
     else:
         open(os.path.join(d, "render.txt"), "w").write("black-forest-labs/FLUX.2-klein-base-4B")
     slug = f"bnbidipta/nestora-gate-{style.replace('_', '-')}"

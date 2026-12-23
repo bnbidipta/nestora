@@ -50,7 +50,11 @@ OVERRIDES: Dict[str, Dict[str, Any]] = {
     "farmhouse": {"w": (0.3, 5, 0.5, 1), "pitch": 32, "roof": "gable", "porch": "wrap_around"},
     "georgian": {"w": (0.5, 5, 0.5, 1), "pitch": 30, "roof": "hip", "facade": "symmetric"},
     "french_provincial": {"w": (0.5, 5, 0.5, 1), "pitch": 40, "roof": "hip", "facade": "symmetric"},
-    "spanish_colonial": {"w": (0.5, 4, 1, 2), "pitch": 22, "roof": "gable"},
+    "spanish_colonial": {"w": (0.5, 4, 1, 2), "pitch": 22, "roof": "gable", "eaves": "exposed_rafters", "lighting": "wall_lights"},
+    # a working architect's Mediterranean villa: symmetric stone front, a centre bay stepping forward and up, a
+    # stepped arch portal, arched windows, barrel-tile hip roofs with rafter tails, wall lights, palms and lawn
+    "mediterranean": {"w": (0.5, 4, 1, 2), "pitch": 22, "roof": "hip", "facade": "symmetric", "front_bay": "projecting_centre",
+                      "eaves": "exposed_rafters", "lighting": "wall_lights", "landscape": "palms_lawn"},
     "prairie": {"w": (0.5, 5, 0.5, 1), "roof": "low_hip", "eave_m": 1.2},
     "ranch": {"w": (0.5, 5, 0.5, 1), "roof": "low_hip", "porch": "wrap_around"},
     "english_cottage": {"w": (0.3, 5, 0.5, 1), "pitch": 40, "roof": "gable", "dormers": "gable_dormers"},
@@ -95,7 +99,9 @@ def exterior(st: Dict[str, Any], overrides: Dict[str, Any]) -> Dict[str, Any]:
                                       "trim": "none", "boundary": "solid_wall_gate"})
     e["wall_colour"], e["accent_colour"] = st["palette"]["wall"], st["palette"]["accent"]
     p = prior(st)  # shape defaults: the style's own when it has one, else the design decides
-    for k, pk, d in (("roof_form", "roof", "auto"), ("dormers", "dormers", "none"), ("facade_layout", "facade", "as_planned"), ("porch", "porch", "front")):
+    for k, pk, d in (("roof_form", "roof", "auto"), ("dormers", "dormers", "none"), ("facade_layout", "facade", "as_planned"), ("porch", "porch", "front"),
+                     ("front_bay", "front_bay", "none"), ("eaves", "eaves", "plain"), ("lighting", "lighting", "none"),
+                     ("landscape", "landscape", "shrubs")):
         e.setdefault(k, p.get(pk, d))
     e.update(valid_overrides(overrides))
     return e

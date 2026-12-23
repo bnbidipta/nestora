@@ -116,7 +116,8 @@ def render_all(tag, prefix):
     for h in houses:
         hid = os.path.basename(h)
         g = Image.open(os.path.join(h, "guide.png")).convert("RGB").resize((W, H))
-        p = KEEP + prefix
+        own = os.path.join(h, "prompt.txt")  # the design's own photo prompt (backend photo.prompt_for), as in production
+        p = KEEP + prefix + (open(own, encoding="utf-8").read() if os.path.exists(own) else "")
         img = pipe(prompt=p, image=g, height=H, width=W, **SAMPLE,
                    generator=torch.Generator("cuda").manual_seed(7)).images[0]
         img.save(os.path.join(OUT, "samples", f"{hid}_{tag}.jpg"), quality=90)
@@ -166,7 +167,57 @@ for sc in SCALES:
     lift = float(np.mean([v["p_lora"] - v["p_base"] for v in per.values()]))
     keeps = all(v["shape"] >= 0.8 and v["outline"] >= 0.9 for v in per.values())
     by_scale[str(sc)] = {"houses": per, "style_lift": round(lift, 3), "keeps_building": keeps, "pass": bool(lift >= GATE_LIFT and keeps)}
+# ---- second judge: an open vision-language model asked which style it sees, and how many windows and doors the front
+# has (the edge checks above miss an added window or balcony). Qwen2.5-VL 7B in fp16 across both T4s, after FLUX is gone.
+del sig
+torch.cuda.empty_cache()
+from transformers import AutoProcessor as VLProc, Qwen2_5_VLForConditionalGeneration  # noqa: E402
+VLM = "Qwen/Qwen2.5-VL-7B-Instruct"
+vlm = Qwen2_5_VLForConditionalGeneration.from_pretrained(VLM, torch_dtype=torch.float16, device_map="auto").eval()
+vproc = VLProc.from_pretrained(VLM, min_pixels=256 * 28 * 28, max_pixels=768 * 28 * 28)
+names = [str(c).replace("_", " ") for c in head["classes"]]
+
+
+def ask(img, q):
+    msgs = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": q}]}]
+    text = vproc.apply_chat_template(msgs, add_generation_prompt=True)
+    x = vproc(text=[text], images=[img], return_tensors="pt").to(vlm.device)
+    with torch.no_grad():
+        out = vlm.generate(**x, max_new_tokens=60, do_sample=False)
+    return vproc.batch_decode(out[:, x["input_ids"].shape[1]:], skip_special_tokens=True)[0]
+
+
+def judge(img):
+    import re
+    st = ask(img, "Which one of these architectural styles best describes this house? Answer with exactly one name from "
+                  "the list and nothing else.\n" + "; ".join(names)).strip().lower().rstrip(".")
+    n = ask(img, "Count the windows and the doors you can see on the front wall of the house (not the gate or the "
+                 "compound wall). Answer as: windows=<number> doors=<number>")
+    w, d = re.search(r"windows\s*=\s*(\d+)", n), re.search(r"doors\s*=\s*(\d+)", n)
+    return {"style": st, "hit": st == STYLE.replace("_", " "), "windows": int(w.group(1)) if w else None, "doors": int(d.group(1)) if d else None}
+
+
+# how well the judge knows this style at all: a few of the style's own real photos (training set)
+real = sorted(glob.glob(os.path.join(DATA, "img", "*.jpg")))[:4]
+vlm_real_hit = float(np.mean([judge(Image.open(p).convert("RGB"))["hit"] for p in real])) if real else None
+guides = {os.path.basename(h): judge(Image.open(os.path.join(h, "guide.png")).convert("RGB").resize((W, H))) for h in houses}
+for sc in SCALES:
+    for h in houses:
+        hid = os.path.basename(h)
+        b, l = judge(renders[(hid, "base")]), judge(renders[(hid, f"lora{sc}")])
+        g = guides[hid]
+        same = all(l[k] is not None and g[k] is not None and l[k] == g[k] for k in ("windows", "doors"))
+        by_scale[str(sc)]["houses"][hid].update({"vlm_base": b, "vlm_lora": l, "vlm_guide": g, "openings_kept": same})
+    hs = by_scale[str(sc)]["houses"].values()
+    v_lift = float(np.mean([v["vlm_lora"]["hit"] - v["vlm_base"]["hit"] for v in hs]))
+    by_scale[str(sc)].update(vlm_lift=round(v_lift, 3), openings_kept=all(v["openings_kept"] for v in hs),
+                             vlm_hit_base=float(np.mean([v["vlm_base"]["hit"] for v in hs])),
+                             vlm_hit_lora=float(np.mean([v["vlm_lora"]["hit"] for v in hs])))
+    # pass: the style shows more (either judge) and the building, openings included, is kept
+    by_scale[str(sc)]["pass"] = bool((by_scale[str(sc)]["style_lift"] >= GATE_LIFT or v_lift > 0)
+                                     and by_scale[str(sc)]["keeps_building"] and by_scale[str(sc)]["openings_kept"])
 ok = [sc for sc in by_scale if by_scale[sc]["pass"]]
+metrics["vlm"] = {"model": VLM, "real_photo_hit": vlm_real_hit}
 metrics.update({"scales": by_scale, "p_free": round(p_style(free), 3), "gate_pass": bool(ok),
                 "lora_scale": float(min(ok, key=float)) if ok else None, "total_minutes": round((time.time() - T0) / 60, 1)})
 json.dump(metrics, open(os.path.join(OUT, "metrics.json"), "w"), indent=1)

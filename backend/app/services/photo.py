@@ -40,18 +40,42 @@ def words(x: Any) -> str:
 
 
 def prompt_for(look: Dict[str, Any]) -> str:
-    """The photo prompt from the design's style and exterior choices."""
+    """The photo prompt from the design's style and exterior choices: everything the family chose that the image model
+    could get wrong is spelt out (roof shape, porch, entrance, windows, details, garden), so the photo shows their house."""
     ex = look.get("exterior") or {}
+    roof = look.get("roof") or {}
     walls = ex.get("wall") or []
     wall = f"{words(walls[0])} ground floor" if walls else "plastered walls"
     if len(walls) > 1 and walls[1] != walls[0]:
         wall += f", {words(walls[1])} upper floor"
-    roof = ("flat roof terrace with parapet" if ex.get("roof_material") in (None, "concrete_flat", "green_roof")
-            else f"{words(ex.get('roof_material'))} pitched roof")
-    return (f"DSLR photograph of a {words(look.get('style', 'contemporary'))} style house in India, {wall}, {roof}, "
-            f"{words(ex.get('window'))} windows with {words(ex.get('frame'))} frames, {words(ex.get('entrance'))}, "
-            f"{words(ex.get('boundary'))}, golden hour sunlight, mature trees and shrubs, landscaped front garden, potted plants, "
-            "blue sky with soft clouds, weathered realistic materials, photorealistic, sharp focus")
+    form = roof.get("form") or "flat"
+    if form == "flat":
+        roof_s = "flat roof terrace with parapet"
+    else:
+        low = (roof.get("pitch_deg") or 30) <= 18
+        roof_s = (f"{'low wide ' if low else ''}{'hipped' if form == 'hip' else 'gabled'} {words(roof.get('material') or ex.get('roof_material'))} roof"
+                  + (" with deep overhanging eaves" if (roof.get("eave_m") or 0) >= 1 else "")
+                  + (" and exposed timber rafter tails" if ex.get("eaves") == "exposed_rafters" else "")
+                  + (", dormer windows" if roof.get("dormers") else ""))
+    bits = [f"DSLR photograph of a {words(look.get('style', 'contemporary'))} style house in India", wall, roof_s,
+            f"{words(ex.get('window'))} windows with {words(ex.get('frame'))} frames"]
+    if (look.get("facade") or {}).get("symmetric"):
+        bits.append("symmetrical front facade with the main door in the centre")
+    if ex.get("front_bay") == "projecting_centre":
+        bits.append("a central entrance bay that steps forward and rises above the side wings")
+    bits.append({"arched_portal": "deep arched entrance portal with stepped concentric stone arches and wide entrance steps"}.get(ex.get("entrance"), words(ex.get("entrance"))))
+    if ex.get("porch") == "wrap_around":
+        bits.append("wrap-around verandah with columns along the front and side")
+    if ex.get("trim") not in (None, "none"):
+        bits.append(words(ex.get("trim")))
+    if ex.get("lighting") == "wall_lights":
+        bits.append("brass wall lanterns beside the windows and door")
+    bits.append(words(ex.get("boundary")))
+    bits.append({"palms_lawn": "tall palm trees, manicured lawn, paved front path and planters",
+                 "tropical": "dense tropical garden with ferns, palms and flowering shrubs",
+                 "minimal": "gravel forecourt with a few sculptural plants"}.get(ex.get("landscape"), "mature trees and shrubs, landscaped front garden, potted plants"))
+    bits += ["golden hour sunlight", "blue sky with soft clouds", "weathered realistic materials", "photorealistic, sharp focus"]
+    return ", ".join(b for b in bits if b)
 
 
 def _store() -> Optional[httpx.Client]:

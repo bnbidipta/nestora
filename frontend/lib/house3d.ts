@@ -6,7 +6,7 @@
  */
 export interface PRoom { name: string; type?: string | null; x: number; y: number; length_ft: number; width_ft: number; exterior?: boolean; window_area_sqft?: number; door_width_mm?: number }
 export type Kind = 'wall' | 'parapet' | 'slab' | 'step' | 'lining' | 'glass' | 'chhajja' | 'jaali' | 'plinth' | 'band' | 'pergola' | 'tank' | 'garden' | 'mumty' | 'rail'
-  | 'frame' | 'shutter' | 'column' | 'canopy' | 'trim' | 'boundary' | 'hedge' | 'gate' | 'picket' | 'porchfloor';
+  | 'frame' | 'shutter' | 'column' | 'canopy' | 'trim' | 'boundary' | 'hedge' | 'gate' | 'picket' | 'porchfloor' | 'lamp';
 /** up: on an upper floor (takes the second wall finish). out: which face is outside (only that face gets the finish). */
 export interface Box { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number; kind: Kind; room?: string; colour?: string; up?: boolean; out?: 'x+' | 'x-' | 'y+' | 'y-' }
 /** A roof plane or gable end as triangles in plan feet: [x, y, z] x 3 per triangle. */
@@ -25,6 +25,7 @@ export interface Exterior {
   wall: string[]; window: string; frame: string; entrance: string; railing: string; roof_material: string; trim: string; boundary: string;
   wall_colour: string; accent_colour: string; porch_m: number;
   roof_form?: string; dormers?: string; facade_layout?: string; porch?: string; porch_side_m?: number;
+  front_bay?: string; eaves?: string; lighting?: string; landscape?: string;
 }
 interface Opening { a: number; b: number; bottom: number; top: number }
 type Side = 'front' | 'rear' | 'left' | 'right';
@@ -272,6 +273,17 @@ export function buildHouse(floors: FloorIn[], doorWall: (room: string) => string
     if (cover > 0) {
       tris.push(...pitched(x0, yCut, x1, y1, z, form, pitch, eave));
       if (look.roof.dormers) dormers(boxes, tris, x0, yCut, x1, y1, z, pitch);
+      if (ex?.eaves === 'exposed_rafters' && eave > 0.5) {  // timber rafter tails under the eave, every 2 ft, all round
+        const k = Math.tan(pitch * deg), zt = z - 0.35;
+        for (let x = x0; x <= x1 + 0.01; x += 2) {
+          boxes.push({ kind: 'pergola', x0: x - 0.15, x1: x + 0.15, y0: yCut - eave + 0.2, y1: yCut, z0: zt - eave * k, z1: zt - eave * k + 0.45 },
+            { kind: 'pergola', x0: x - 0.15, x1: x + 0.15, y0: y1, y1: y1 + eave - 0.2, z0: zt - eave * k, z1: zt - eave * k + 0.45 });
+        }
+        for (let y = yCut; y <= y1 + 0.01; y += 2) {
+          boxes.push({ kind: 'pergola', x0: x0 - eave + 0.2, x1: x0, y0: y - 0.15, y1: y + 0.15, z0: zt - eave * k, z1: zt - eave * k + 0.45 },
+            { kind: 'pergola', x0: x1, x1: x1 + eave - 0.2, y0: y - 0.15, y1: y + 0.15, z0: zt - eave * k, z1: zt - eave * k + 0.45 });
+        }
+      }
       roofTop = Math.max(roofTop, z + (Math.min(x1 - x0, y1 - yCut) / 2) * Math.tan(pitch * deg));
     }
     if (cover < 1) {
@@ -352,16 +364,39 @@ export function buildHouse(floors: FloorIn[], doorWall: (room: string) => string
           const sw = Math.min(2.2, (w.b - w.a) / 2);
           boxes.push(along(w.a - fw - sw, w.a - fw, f0, f1 + 0.1, z0, z1, 'shutter'), along(w.b + fw, w.b + fw + sw, f0, f1 + 0.1, z0, z1, 'shutter'));
         }
-        if (ex.window === 'arched') {  // ponytail: stepped arch head from 3 blocks; a true curve needs custom geometry
-          const m = (w.a + w.b) / 2, hw = (w.b - w.a) / 2;
-          boxes.push(along(w.a - fw, w.b + fw, f0, f1, z1 + fw, z1 + fw + 0.45, 'trim'), along(m - hw * 0.7, m + hw * 0.7, f0, f1, z1 + fw + 0.45, z1 + fw + 0.85, 'trim'),
-            along(m - hw * 0.35, m + hw * 0.35, f0, f1, z1 + fw + 0.85, z1 + fw + 1.15, 'trim'));
+        if (ex.window === 'arched') {  // round head inside the opening: spandrels filled with wall, a surround ring, fan bars
+          const m = (w.a + w.b) / 2, hw = (w.b - w.a) / 2, zs = z1 - hw;
+          for (const b of arc(m, zs, hw, hw + fw, 16)) {
+            boxes.push(along(b.a, b.b, f0, f1, b.z0, b.z1, kf));
+            boxes.push(along(b.a, b.b, w.c - t, w.c + t, b.z1, z1, 'wall'));  // spandrel above the curve
+          }
+          for (const ang of [0.25, 0.5, 0.75]) {  // fanlight bars from the spring-line centre
+            const x = m + Math.cos(Math.PI * ang) * hw * 0.5, z = zs + Math.sin(Math.PI * ang) * hw * 0.5;
+            boxes.push(along(x - 0.06, x + 0.06, w.c - 0.1, w.c + 0.1, zs, z + hw * 0.45, 'frame'));
+          }
+          boxes.push(along(w.a, w.b, w.c - 0.1, w.c + 0.1, zs - 0.07, zs + 0.07, 'frame'));
+        }
+        if (ex.lighting === 'wall_lights' && w.side === 'front' && !['toilet', 'utility', 'laundry'].includes(w.t)) {
+          for (const lx of [w.a - fw - 0.9, w.b + fw + 0.9]) boxes.push(along(lx - 0.25, lx + 0.25, f1, f1 + 0.5, (z0 + z1) / 2, (z0 + z1) / 2 + 0.9, 'lamp'));
         }
       }
     }
     if (ex && g) exteriorExtras(boxes, ex, g, levels, mainDoor, base, opts.plot);
   }
   return { boxes, tris, levels, roofZ: base + SLAB, roofTop };
+}
+
+/** A semicircular ring (centre cx, spring height zs, inner radius r, outer R) as n short boxes along a wall line:
+ * span [a, b] along the wall and [z0, z1] in height. Boxes only, so it exports and renders like everything else. */
+function arc(cx: number, zs: number, r: number, R: number, n: number): { a: number; b: number; z0: number; z1: number }[] {
+  const out: { a: number; b: number; z0: number; z1: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const t0 = (Math.PI * i) / n, t1 = (Math.PI * (i + 1)) / n;
+    const xs = [Math.cos(t0) * r, Math.cos(t1) * r, Math.cos(t0) * R, Math.cos(t1) * R].map((v) => cx + v);
+    const zs2 = [Math.sin(t0) * r, Math.sin(t1) * r, Math.sin(t0) * R, Math.sin(t1) * R].map((v) => zs + v);
+    out.push({ a: Math.min(...xs), b: Math.max(...xs), z0: Math.min(...zs2.slice(0, 2)), z1: Math.max(...zs2) });
+  }
+  return out;
 }
 
 /** Gable dormers in a roof slope: small walled boxes with a window and their own gable roof, set back from the eave,
@@ -396,6 +431,27 @@ function exteriorExtras(boxes: Box[], ex: Exterior, g: { base: number; height: n
   const [a0, b0, a1, b1] = g.bbox, H = g.height, P = ex.porch_m * M;
   const dc = door ? (door.a + door.b) / 2 : (a0 + a1) / 2, yf = door?.c ?? b0;
   const col = (x: number, y: number, s = 1) => boxes.push({ kind: 'column', x0: x - s / 2, x1: x + s / 2, y0: y - s / 2, y1: y + s / 2, z0: 0, z1: H - 0.6 });
+  if (ex.front_bay === 'projecting_centre') {  // centre bay: a frame standing 1.5 ft proud of the front, rising past the eaves
+    // framed round the street door (a symmetric front has already slid it as near the middle as its wall allows),
+    // wide enough to clear the window above it, kept inside the front
+    const bw = Math.min(9, (a1 - a0) * 0.3), cx = Math.min(a1 - bw, Math.max(a0 + bw, dc)), d = 1.5, zt = wallTop + 2.5, yb = b0 - d;
+    boxes.push({ kind: 'wall', x0: cx - bw, x1: cx - bw + 1.2, y0: yb, y1: b0, z0: 0, z1: zt, out: 'y-' },
+      { kind: 'wall', x0: cx + bw - 1.2, x1: cx + bw, y0: yb, y1: b0, z0: 0, z1: zt, out: 'y-' },
+      { kind: 'wall', x0: cx - bw, x1: cx + bw, y0: yb, y1: b0, z0: wallTop - 1.2, z1: zt, out: 'y-' },
+      { kind: 'column', x0: cx - bw - 0.4, x1: cx + bw + 0.4, y0: yb - 0.4, y1: b0, z0: zt - 0.8, z1: zt },
+      { kind: 'column', x0: cx - bw - 0.3, x1: cx + bw + 0.3, y0: yb - 0.3, y1: b0, z0: H - 0.4, z1: H + 0.2 });
+  }
+  if (ex.entrance === 'arched_portal') {  // stepped concentric arches around the door, steps and two planters
+    const hw = door ? (door.b - door.a) / 2 + 0.4 : 2.5, zs = DOOR_H + 0.4 - hw, y0 = yf - (ex.front_bay === 'projecting_centre' ? 1.5 : 0);
+    for (let i = 0; i < 3; i++) {
+      const r = hw + i * 0.7, R = r + 0.6, yy = y0 - 0.4 - i * 0.35;
+      for (const b of arc(dc, zs, r, R, 14)) boxes.push({ kind: 'column', x0: b.a, x1: b.b, y0: yy, y1: y0, z0: b.z0, z1: b.z1 });
+      for (const sx of [-1, 1]) boxes.push({ kind: 'column', x0: dc + sx * r - (sx > 0 ? 0 : 0.6), x1: dc + sx * r + (sx > 0 ? 0.6 : 0), y0: yy, y1: y0, z0: 0, z1: zs });
+    }
+    for (let i = 0; i < 3; i++) boxes.push({ kind: 'step', x0: dc - hw - 2.5 + i * 0.3, x1: dc + hw + 2.5 - i * 0.3, y0: y0 - 1.6 - (3 - i) * 1.1, y1: y0 - 1.6, z0: -0.5, z1: -0.5 + (i + 1) * 0.5 });
+    for (const sx of [-1, 1]) boxes.push({ kind: 'garden', x0: dc + sx * (hw + 3.5) - 1, x1: dc + sx * (hw + 3.5) + 1, y0: y0 - 2.6, y1: y0 - 0.6, z0: -0.5, z1: 2 });
+    if (ex.lighting === 'wall_lights') for (const sx of [-1, 1]) boxes.push({ kind: 'lamp', x0: dc + sx * (hw + 2.4) - 0.25, x1: dc + sx * (hw + 2.4) + 0.25, y0: y0 - 0.5, y1: y0, z0: 5, z1: 5.9 });
+  }
   if (ex.porch === 'wrap_around' && P >= 2) {  // verandah across the front and down the right side, one roof
     const S = (ex.porch_side_m ?? 0) * M, sy1 = b0 + (b1 - b0) * 0.6;
     boxes.push({ kind: 'porchfloor', x0: a0, x1: a1 + S, y0: b0 - P, y1: b0, z0: -0.5, z1: 0.3 });

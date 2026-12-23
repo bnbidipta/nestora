@@ -38,7 +38,8 @@
       "verandah": "Front verandah",
       "recessed": "Recessed doorway",
       "pergola": "Timber pergola",
-      "arched_porch": "Arched porch"
+      "arched_porch": "Arched porch",
+      "arched_portal": "Stepped arch portal with steps"
     }},
     "railing": {"label": "Railings", "options": {
       "ms_bars": "Metal bars",
@@ -88,6 +89,24 @@
     "porch": {"label": "Porch", "options": {
       "front": "Front only",
       "wrap_around": "Wrap-around (front and side)"
+    }},
+    "front_bay": {"label": "Entrance bay", "options": {
+      "none": "Flat front",
+      "projecting_centre": "Centre bay stepping forward and up"
+    }},
+    "eaves": {"label": "Eaves", "options": {
+      "plain": "Plain",
+      "exposed_rafters": "Exposed rafter tails"
+    }},
+    "lighting": {"label": "Outdoor lights", "options": {
+      "none": "None",
+      "wall_lights": "Wall lights beside the windows and door"
+    }},
+    "landscape": {"label": "Garden", "options": {
+      "shrubs": "Shrubs and potted plants",
+      "palms_lawn": "Palms, lawn and a paved path",
+      "tropical": "Dense tropical planting",
+      "minimal": "Gravel and a few plants"
     }}
   }
 }
