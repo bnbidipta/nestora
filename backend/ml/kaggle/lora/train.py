@@ -169,6 +169,7 @@ for sc in SCALES:
     by_scale[str(sc)] = {"houses": per, "style_lift": round(lift, 3), "keeps_building": keeps, "pass": bool(lift >= GATE_LIFT and keeps)}
 # ---- second judge: an open vision-language model asked which style it sees, and how many windows and doors the front
 # has (the edge checks above miss an added window or balcony). Qwen2.5-VL 7B in fp16 across both T4s, after FLUX is gone.
+p_free = round(p_style(free), 3)  # before the SigLIP model is freed for the VLM
 del sig
 torch.cuda.empty_cache()
 from transformers import AutoProcessor as VLProc, Qwen2_5_VLForConditionalGeneration  # noqa: E402
@@ -218,7 +219,7 @@ for sc in SCALES:
                                      and by_scale[str(sc)]["keeps_building"] and by_scale[str(sc)]["openings_kept"])
 ok = [sc for sc in by_scale if by_scale[sc]["pass"]]
 metrics["vlm"] = {"model": VLM, "real_photo_hit": vlm_real_hit}
-metrics.update({"scales": by_scale, "p_free": round(p_style(free), 3), "gate_pass": bool(ok),
+metrics.update({"scales": by_scale, "p_free": p_free, "gate_pass": bool(ok),
                 "lora_scale": float(min(ok, key=float)) if ok else None, "total_minutes": round((time.time() - T0) / 60, 1)})
 json.dump(metrics, open(os.path.join(OUT, "metrics.json"), "w"), indent=1)
 print(json.dumps(metrics, indent=1), flush=True)
