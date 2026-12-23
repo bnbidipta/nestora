@@ -1,0 +1,173 @@
+"""
+Kaggle job (free T4s): trains one house-style LoRA on FLUX.2 [klein] base 4B with diffusers'
+train_dreambooth_lora_flux2_klein.py, then runs the quality gate with the renderer's 4-step FLUX.2 [klein] 4B.
+(Training on the distilled klein-4B itself broke its 4-step sampling: grainy, blurred renders in two pilots.)
+Data (attached Kaggle datasets):
+- nestora-lora-<style>: img/ (photos + metadata.jsonl captions with the style's trigger word), style_head.npz
+  (logistic regression over SigLIP 2 embeddings, made by scripts/lora_dataset.py)
+- nestora-bakeoff: three test houses (guide.png, depth.png, prompt.txt) from the app's 3D street view
+Gate: each test house is rendered without and with the LoRA (same seed, same edit prompt). The LoRA passes if the style
+classifier's probability for the style rises by GATE_LIFT on average, and every LoRA render keeps the building
+(snapshot edges >= 0.8, depth outline >= 0.9, the renderer's own thresholds).
+Output (/kaggle/working): <style>.safetensors, metrics.json, samples/*.jpg
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+STEPS, RANK, LR, RES = 600, 16, 1e-4, 512
+BASE = "black-forest-labs/FLUX.2-klein-base-4B"  # trained on the undistilled base; rendered with the 4-step klein-4B
+GATE_LIFT = 0.10
+T0 = time.time()
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "git+https://github.com/huggingface/diffusers",
+                "accelerate", "transformers", "peft", "datasets", "bitsandbytes", "sentencepiece"], check=False)
+subprocess.run(["wget", "-q", "-O", "/kaggle/working/train_klein.py",
+                "https://raw.githubusercontent.com/huggingface/diffusers/main/examples/dreambooth/train_dreambooth_lora_flux2_klein.py"], check=True)
+
+head_p = glob.glob("/kaggle/input/**/style_head.npz", recursive=True)
+if not head_p:
+    raise SystemExit("lora dataset not found: " + str(glob.glob("/kaggle/input/*/*")[:20]))
+DATA = os.path.dirname(head_p[0])
+STYLE = open(os.path.join(DATA, "style.txt")).read().strip()
+TRIGGER = "nstr" + STYLE.replace("_", "")
+OUT = "/kaggle/working"
+LORA_DIR = os.path.join(OUT, "lora")
+
+# ---- train: fp16 transformer on T4 #0 (same weights the renderer uses: a 4-bit-trained LoRA added noise on fp16),
+# the Qwen text encoder on T4 #1 while captions are encoded (both at once don't fit one 15 GB T4) --------------------
+src = open(os.path.join(OUT, "train_klein.py"), encoding="utf-8").read()
+src = src.replace("offload_models(text_encoding_pipeline, device=accelerator.device", 'offload_models(text_encoding_pipeline, device="cuda:1"')
+src = src.replace("prompt_embeds_cache[idx] = prompt_embeds[i : i + 1]", "prompt_embeds_cache[idx] = prompt_embeds[i : i + 1].to(accelerator.device)")
+src = src.replace("text_ids_cache[idx] = text_ids[i : i + 1]", "text_ids_cache[idx] = text_ids[i : i + 1].to(accelerator.device)")
+assert src.count('device="cuda:1"') >= 1 and ".to(accelerator.device)" in src, "training script changed upstream"
+open(os.path.join(OUT, "train_klein.py"), "w", encoding="utf-8").write(src)
+prev = glob.glob(f"/kaggle/input/**/{STYLE}.safetensors", recursive=True)  # attached weights: re-run only the gate
+r = subprocess.CompletedProcess([], 0) if prev else subprocess.run([sys.executable, os.path.join(OUT, "train_klein.py"),
+                    "--pretrained_model_name_or_path", BASE,
+                    "--dataset_name", os.path.join(DATA, "img"), "--image_column", "image", "--caption_column", "text",
+                    "--instance_prompt", f"a photo of a {TRIGGER} house", "--output_dir", LORA_DIR,
+                    "--mixed_precision", "fp16", "--resolution", str(RES), "--train_batch_size", "1",
+                    "--gradient_accumulation_steps", "1", "--gradient_checkpointing", "--cache_latents", "--offload",
+                    "--guidance_scale", "1", "--optimizer", "adamW", "--use_8bit_adam", "--learning_rate", str(LR),
+                    "--lr_scheduler", "constant", "--lr_warmup_steps", "0", "--rank", str(RANK),
+                    "--max_train_steps", str(STEPS), "--checkpointing_steps", "100000", "--random_flip",
+                    "--seed", "0", "--skip_final_inference", "--cache_dir", "/kaggle/working/hfcache"],
+                   env={**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
+train_min = (time.time() - T0) / 60
+weights = prev or glob.glob(os.path.join(LORA_DIR, "*.safetensors"))
+metrics = {"base": BASE, "style": STYLE, "trigger": TRIGGER, "quant": "fp16", "steps": STEPS, "rank": RANK, "lr": LR, "resolution": RES,
+           "train_exit": r.returncode, "train_minutes": round(train_min, 1)}
+if r.returncode or not weights:
+    json.dump(metrics, open(os.path.join(OUT, "metrics.json"), "w"), indent=1)
+    raise SystemExit(f"training failed (exit {r.returncode})")
+import shutil  # noqa: E402
+shutil.copy(weights[0], os.path.join(OUT, f"{STYLE}.safetensors"))
+
+# ---- gate ---------------------------------------------------------------------------------------------------------------
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+from diffusers import Flux2KleinPipeline  # noqa: E402
+from PIL import Image  # noqa: E402
+from transformers import AutoModel, AutoProcessor  # noqa: E402
+
+W, H = 1344, 768
+KEEP = ("Turn this 3D render into a real photograph of the same house. Keep the building exactly as it is: the same "
+        "walls, the same windows and doors in the same places and sizes, no new windows or doors, the same roof, floors, "
+        "balconies, gate and boundary wall. Only change materials, light and surroundings to look real. ")
+
+
+def edges(img):
+    return cv2.Canny(cv2.cvtColor(np.array(img), cv2.COLOR_RGB2GRAY), 80, 160)
+
+
+def kept_shape(src, out_img):
+    o = cv2.dilate(edges(out_img), np.ones((9, 9), np.uint8))
+    s = src > 0
+    return float((o[s] > 0).mean()) if s.any() else 0.0
+
+
+def outline_kept(depth, out_img):
+    m = (np.array(depth.convert("L")) > 40).astype(np.uint8)
+    rim = cv2.morphologyEx(m, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0
+    o = cv2.dilate(edges(out_img), np.ones((13, 13), np.uint8)) > 0
+    return float(o[rim].mean()) if rim.any() else 1.0
+
+
+houses = sorted(os.path.dirname(p) for p in glob.glob("/kaggle/input/**/guide.png", recursive=True))
+# render.txt in the dataset switches the gate to another model, e.g. the undistilled base the LoRA was trained on
+# (to tell a train/render model mismatch from a LoRA that learnt nothing usable); the base needs real steps and CFG
+_rp = os.path.join(DATA, "render.txt")
+RENDER = open(_rp).read().strip() if os.path.exists(_rp) else "black-forest-labs/FLUX.2-klein-4B"
+SAMPLE = {"num_inference_steps": 4} if RENDER.endswith("klein-4B") else {"num_inference_steps": 28, "guidance_scale": 4.0}
+metrics["render_model"] = RENDER
+pipe = Flux2KleinPipeline.from_pretrained(RENDER, torch_dtype=torch.float16)
+pipe.enable_model_cpu_offload()
+os.makedirs(os.path.join(OUT, "samples"), exist_ok=True)
+renders = {}  # (house, with_lora) -> image
+
+
+def render_all(tag, prefix):
+    # the houses' own look prompts name other styles (laterite Kerala, etc.), which would fight the LoRA: the gate asks
+    # only for "the same house, real" with and without the style
+    for h in houses:
+        hid = os.path.basename(h)
+        g = Image.open(os.path.join(h, "guide.png")).convert("RGB").resize((W, H))
+        p = KEEP + prefix
+        img = pipe(prompt=p, image=g, height=H, width=W, **SAMPLE,
+                   generator=torch.Generator("cuda").manual_seed(7)).images[0]
+        img.save(os.path.join(OUT, "samples", f"{hid}_{tag}.jpg"), quality=90)
+        renders[(hid, tag)] = img
+
+
+SCALES = (1.0, 1.6)  # the reference image pulls hard towards the render's own materials; a stronger LoRA may be needed
+render_all("base", "")
+pipe.load_lora_weights(os.path.join(OUT, f"{STYLE}.safetensors"), adapter_name="style")
+for sc in SCALES:
+    pipe.set_adapters(["style"], adapter_weights=[sc])
+    render_all(f"lora{sc}", f"A {TRIGGER} house. ")
+pipe.set_adapters(["style"], adapter_weights=[1.0])
+free = pipe(prompt=f"a photo of a {TRIGGER} house, street view, daylight", height=768, width=1024, **SAMPLE,
+            generator=torch.Generator("cuda").manual_seed(3)).images[0]  # no reference: what the LoRA learnt on its own
+free.save(os.path.join(OUT, "samples", "free_lora.jpg"), quality=90)
+del pipe
+torch.cuda.empty_cache()
+
+sig = AutoModel.from_pretrained("google/siglip2-base-patch16-224", torch_dtype=torch.float16).to("cuda").eval()
+proc = AutoProcessor.from_pretrained("google/siglip2-base-patch16-224")
+head = np.load(head_p[0], allow_pickle=True)
+ci = list(head["classes"]).index(STYLE)
+
+
+def p_style(img):
+    x = proc(images=[img], return_tensors="pt").to("cuda")
+    with torch.no_grad():
+        e = sig.get_image_features(pixel_values=x["pixel_values"].half())
+    e = getattr(e, "pooler_output", e)
+    e = torch.nn.functional.normalize(e.float(), dim=-1).cpu().numpy()
+    z = (e * float(head["scale"]) if "scale" in head.files else e) @ head["coef"].T + head["intercept"]
+    z = np.exp(z - z.max())
+    return float((z / z.sum())[0, ci])
+
+
+by_scale = {}
+for sc in SCALES:
+    per = {}
+    for h in houses:
+        hid = os.path.basename(h)
+        g = Image.open(os.path.join(h, "guide.png")).convert("RGB").resize((W, H))
+        d = Image.open(os.path.join(h, "depth.png")).resize((W, H))
+        lo = renders[(hid, f"lora{sc}")]
+        per[hid] = {"p_base": round(p_style(renders[(hid, "base")]), 3), "p_lora": round(p_style(lo), 3),
+                    "shape": round(kept_shape(edges(g), lo), 3), "outline": round(outline_kept(d, lo), 3)}
+    lift = float(np.mean([v["p_lora"] - v["p_base"] for v in per.values()]))
+    keeps = all(v["shape"] >= 0.8 and v["outline"] >= 0.9 for v in per.values())
+    by_scale[str(sc)] = {"houses": per, "style_lift": round(lift, 3), "keeps_building": keeps, "pass": bool(lift >= GATE_LIFT and keeps)}
+ok = [sc for sc in by_scale if by_scale[sc]["pass"]]
+metrics.update({"scales": by_scale, "p_free": round(p_style(free), 3), "gate_pass": bool(ok),
+                "lora_scale": float(min(ok, key=float)) if ok else None, "total_minutes": round((time.time() - T0) / 60, 1)})
+json.dump(metrics, open(os.path.join(OUT, "metrics.json"), "w"), indent=1)
+print(json.dumps(metrics, indent=1), flush=True)
