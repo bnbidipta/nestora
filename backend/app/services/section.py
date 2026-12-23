@@ -31,7 +31,12 @@ def noon_sun(lat: float, facing: str) -> List[Dict[str, Any]]:
 
 
 def build(geo: Geometry, city: str = "mumbai", facing: str = "E") -> Dict[str, Any]:
-    h = pack.FLOOR_HEIGHT_M
+    lv = {}  # this design's floor-to-floor height, from its own floor levels (a tall-openings design is 3.66 m)
+    for sp in geo.spaces:
+        if sp.type not in ("porch", "living"):  # the porch sits at ground level, a sunken living room below its floor
+            lv[sp.floor] = max(lv.get(sp.floor, sp.level_m), sp.level_m)
+    fs = sorted(lv)
+    h = round(lv[fs[1]] - lv[fs[0]], 3) if len(fs) > 1 else pack.FLOOR_HEIGHT_M
     feat = next((f for f in geo.features if f.kind in ("courtyard", "void")), None)
     stair = next((s for s in geo.spaces if s.type == "stair"), None)
     host = feat or stair

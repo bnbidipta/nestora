@@ -65,6 +65,17 @@ class Brief(BaseModel):
     laundry: bool = False  # separate wash/utility area
     store_room: bool = False
     master_dressing: bool = False  # walk-in dressing in the master bedroom
+    # rooms a practising architect's villa programme adds (reviewed against a real farmhouse drawing set)
+    dressing_all: bool = False  # a dressing room beside every bedroom, not only the master
+    mud_room: bool = False  # side entrance for shoes, coats and deliveries, beside the kitchen
+    pantry: bool = False  # walk-in larder off the kitchen
+    working_kitchen: bool = False  # the kitchen is a show kitchen; cooking, washing and storage in a working kitchen behind it
+    gym: bool = False
+    deck: bool = False  # covered rear deck / outdoor kitchen opening off the living room
+    courtyard: bool = False  # an open-to-sky courtyard (or, on a narrow plot, a skylit double-height void)
+    double_height_living: bool = False  # the living room rises through two floors
+    sunken_living: bool = False  # the living room a few steps below the floor (never with a wheelchair user)
+    tall_openings: bool = False  # 12 ft floor-to-floor with 9 ft doors and full-height windows (fewer floors fit the height limit)
     # compact: code-minimum second rooms with fold-away furniture (wall bed, fold-down dining, sofa-cum-bed, wall desk)
     # instead of separate dining/guest/study rooms. Set automatically when standard sizes don't fit the plot.
     compact: bool = False

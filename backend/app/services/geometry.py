@@ -13,8 +13,8 @@ from backend.app.services import generator, pack
 FT = pack.FT
 EPS = 1e-3
 CIRC = ("passage", "lounge", "living", "dining", "entrance")
-OPEN = ("porch", "balcony")
-NO_WINDOW = ("stair", "lift", "store", "porch", "balcony", "passage", "puja", "courtyard", "void", "terrace")
+OPEN = ("porch", "balcony", "deck")
+NO_WINDOW = ("stair", "lift", "store", "porch", "balcony", "passage", "puja", "courtyard", "void", "terrace", "dress", "pantry", "deck")
 TERRACE_MIN = 1.2  # m: narrower than this a roof strip is a ledge, not a terrace
 WET = ("toilet", "utility", "laundry")
 DOOR_H, WIN_H, WIN_SILL = 2.1, 1.2, 0.9
@@ -25,7 +25,7 @@ MARGIN = 1.2     # windows aim at 20% over the required area
 
 
 def hab(rm: Dict[str, Any]) -> bool:
-    return rm.get("hab", generator.TYPES.get(rm["type"], {}).get("hab", False)) or rm["type"] == "kitchen"
+    return rm.get("hab", generator.TYPES.get(rm["type"], {}).get("hab", False)) or rm["type"] in ("kitchen", "kitchen_work")
 
 
 def door_mm(rm: Dict[str, Any], brief, r: Dict[str, Any], entry_floor: int = 0) -> int:
@@ -39,6 +39,14 @@ def door_mm(rm: Dict[str, Any], brief, r: Dict[str, Any], entry_floor: int = 0) 
     if t == "toilet":
         return r["door_toilet_mm"]
     return r["door_habitable_mm"]
+
+
+SUNKEN_M = 0.45  # three 150 mm risers
+
+
+def sunken(brief) -> bool:
+    """A sunken living room only where nobody needs a step-free home."""
+    return bool(getattr(brief, "sunken_living", False)) and not getattr(brief, "elder_mobility_issue", False)
 
 
 def site(brief, r: Dict[str, Any]) -> SiteFacts:
@@ -209,6 +217,8 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
     r = cand.get("rules") or pack.for_brief(brief)
     env = cand.get("envelope") or pack.envelope(brief.plot_width_ft * FT, brief.plot_depth_ft * FT, r)
     s = site(brief, r)
+    dh, win_sill = r.get("door_h_m", DOOR_H), r.get("win_sill_m", WIN_SILL)  # tall openings: 9 ft heads (pack.for_brief)
+    win_h = r.get("win_head_m", WIN_SILL + WIN_H) - win_sill
     rooms = [_snap(rm) for rm in cand["layout"]["rooms"]]
     stilt = bool(cand["layout"].get("stilt"))
     floors = sorted({rm["floor"] for rm in rooms})
@@ -216,7 +226,11 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
     entry_floor = lowest + (1 if stilt and len(floors) > 1 else 0)
     spaces = [Space(id=rm["id"], type=rm["type"], floor=rm["floor"], x=rm["x"], y=rm["y"], w=rm["w"], d=rm["d"],
                     level_m=round(s.levels_m["ground"] if rm["type"] == "porch" or (stilt and rm["floor"] == lowest)
-                                  else s.levels_m["floor0"] + (rm["floor"] - lowest) * pack.FLOOR_HEIGHT_M, 3)) for rm in rooms]
+                                  else s.levels_m["floor0"] + (rm["floor"] - lowest) * pack.floor_h(r), 3)) for rm in rooms]
+    if sunken(brief):  # the entry-floor living room three risers down; its doors get steps (drawn by the section)
+        for sp in spaces:
+            if sp.type == "living" and sp.floor == entry_floor:
+                sp.level_m = round(sp.level_m - SUNKEN_M, 3)
     walls: List[Wall] = []
     ops: List[Opening] = []
     by_id = {rm["id"]: rm for rm in rooms}
@@ -241,7 +255,7 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
                 return False
             off, wd = pl
             clear = wd - FRAME if kind == "door" else wd
-            ops.append(Opening(id=f"o{len(ops)}", kind=kind, floor=f, wall=w.id, offset_m=off, width_m=wd, height_m=DOOR_H,
+            ops.append(Opening(id=f"o{len(ops)}", kind=kind, floor=f, wall=w.id, offset_m=off, width_m=wd, height_m=dh,
                                clear_width_m=round(clear, 3), connects=[a, b], swing_into=swing, threshold_mm=threshold, from_hint=hint))
             linked.add(frozenset((a, b)))
             return True
@@ -319,23 +333,23 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
                 for w in outer:
                     if need <= EPS:
                         break
-                    pl = _place(w, max(need / WIN_H, 0.6), ops, centre=True)  # never under the smallest window
+                    pl = _place(w, max(need / win_h, 0.6), ops, centre=True)  # never under the smallest window
                     if pl:
                         ops.append(Opening(id=f"o{len(ops)}", kind="window", floor=f, wall=w.id, offset_m=pl[0], width_m=pl[1],
-                                           height_m=WIN_H, sill_m=WIN_SILL, clear_width_m=pl[1], connects=[rm["id"], None]))
-                        need -= pl[1] * WIN_H
+                                           height_m=win_h, sill_m=win_sill, clear_width_m=pl[1], connects=[rm["id"], None]))
+                        need -= pl[1] * win_h
                 for w in (w for w in outer if w.faces == "court" and not any(o.wall == w.id for o in ops)):
                     pl = _place(w, 0.9, ops, centre=True)  # every room beside the courtyard looks into it
                     if pl:
                         ops.append(Opening(id=f"o{len(ops)}", kind="window", floor=f, wall=w.id, offset_m=pl[0], width_m=pl[1],
-                                           height_m=WIN_H, sill_m=WIN_SILL, clear_width_m=pl[1], connects=[rm["id"], None]))
+                                           height_m=win_h, sill_m=win_sill, clear_width_m=pl[1], connects=[rm["id"], None]))
             elif rm["type"] in WET and outer and (outer[0].faces in s.frontage or outer[0].open_to == "boundary"
                                                   or outer[0].open_m >= r["court_min_m"]):  # never into a slot between walls
                 pl = _place(outer[0], VENT_W, ops, centre=True)
                 if pl:
                     ops.append(Opening(id=f"o{len(ops)}", kind="vent", floor=f, wall=outer[0].id, offset_m=pl[0], width_m=pl[1],
                                        height_m=VENT_H, sill_m=VENT_SILL, clear_width_m=pl[1], connects=[rm["id"], None]))
-    terraces(rooms, floors, spaces, walls, ops, s)
+    terraces(rooms, floors, spaces, walls, ops, s, dh)
     geo = Geometry(revision=revision, rules_version=r.get("rules_version", ""), site=s, spaces=spaces, walls=walls, openings=ops,
                    stairs=stairs(rooms, r, structural), concept=(cand["layout"].get("concept") or {}).get("id"))
     geo.features = features(geo, rooms, outdoor, voids)
@@ -431,7 +445,7 @@ def _bbox(rs):
     return (min(x["x"] for x in rs), min(x["y"] for x in rs), max(x["x"] + x["w"] for x in rs), max(x["y"] + x["d"] for x in rs))
 
 
-def terraces(rooms, floors, spaces, walls, ops, s: SiteFacts) -> None:
+def terraces(rooms, floors, spaces, walls, ops, s: SiteFacts, dh: float = DOOR_H) -> None:
     """Roof of a floor that the floor above leaves open, as a space: the biggest strip at least TERRACE_MIN deep, with a
     door from the room behind it (a lounge or passage first). A strip nobody can step onto stays a roof, not a terrace."""
     pref = ("lounge", "passage", "living", "dining", "study", "bedroom_master", "bedroom")
@@ -456,7 +470,7 @@ def terraces(rooms, floors, spaces, walls, ops, s: SiteFacts) -> None:
             room = next(i for i in wl.sides if i)
             pl = _place(wl, 0.9, ops)
             if pl and pl[1] >= 0.9 - EPS:  # a full door or none: a squeezed door would fail its width
-                ops.append(Opening(id=f"o{len(ops)}", kind="door", floor=f, wall=wl.id, offset_m=pl[0], width_m=pl[1], height_m=DOOR_H,
+                ops.append(Opening(id=f"o{len(ops)}", kind="door", floor=f, wall=wl.id, offset_m=pl[0], width_m=pl[1], height_m=dh,
                                    clear_width_m=round(pl[1] - FRAME, 3), connects=[room, tid], swing_into=room, threshold_mm=12))
                 break
 
@@ -496,7 +510,7 @@ def features(geo: Geometry, rooms, outdoor, voids) -> List[Feature]:
 
 def stairs(rooms: List[Dict[str, Any]], r: Dict[str, Any], structural: Optional[Dict[str, Any]] = None) -> List[Stair]:
     """Dog-leg flights in each stair box that has a stair above it. Landing and headroom stay None when not modelled."""
-    h = pack.FLOOR_HEIGHT_M
+    h = pack.floor_h(r)
     out = []
     st = sorted((rm for rm in rooms if rm["type"] == "stair"), key=lambda x: x["floor"])
     for s in st:
@@ -516,19 +530,18 @@ def stairs(rooms: List[Dict[str, Any]], r: Dict[str, Any], structural: Optional[
             flights = [StairFlight(risers=risers, rise_mm=round(rise, 1), tread_mm=tread, width_m=round(short, 3), run_m=round(risers * tread / 1000, 3))]
         run = max(fl.run_m for fl in flights)
         landing = round(long_ - run, 3) if dogleg and long_ - run > -EPS else None
-        head, note = headroom(s, axis, run, structural)
+        head, note = headroom(s, axis, run, structural, pack.floor_h(r))
         out.append(Stair(id=f"stair_{s['floor']}_{s['floor'] + 1}", space=s["id"], from_floor=s["floor"], to_floor=s["floor"] + 1,
                          axis=axis, flights=flights, landing_depth_m=landing, headroom_m=head,
                          headroom_note=note or ("Flights do not fit the stair box." if landing is None and dogleg else "")))
     return out
 
 
-def headroom(s: Dict[str, Any], axis: str, run: float, structural: Optional[Dict[str, Any]]) -> Tuple[Optional[float], str]:
+def headroom(s: Dict[str, Any], axis: str, run: float, structural: Optional[Dict[str, Any]], h: float = pack.FLOOR_HEIGHT_M) -> Tuple[Optional[float], str]:
     """Least clear height over the flights under the floor above. Flights start at the front (or left) end of the box; the
     second flight climbs back over the first. Unknown (None) until the frame above the stair is designed."""
     if not structural or structural.get("status") in (None, "skipped", "failed") or "beams" not in structural:
         return None, "Overhead structure not designed yet."
-    h = pack.FLOOR_HEIGHT_M
     slab = max((sl.get("thickness_mm", 150) for sl in structural.get("slabs", []) if sl.get("level") == s["floor"] + 1), default=150) / 1000
     best, why = h - slab, "Slab above the start of the flight."
     x0, y0, x1, y1 = s["x"] + 0.05, s["y"] + 0.05, s["x"] + s["w"] - 0.05, s["y"] + s["d"] - 0.05

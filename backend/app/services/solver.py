@@ -142,6 +142,22 @@ def concept_rooms(concept: Optional[str], strat: Dict[str, Any], env: Dict[str, 
     return "void", [void]
 
 
+def brief_spaces(brief, strat: Dict[str, Any], env: Dict[str, float], r: Dict[str, Any]):
+    """(mode, rooms) for the special spaces the family asked for in the brief: a courtyard (open to sky where the plot
+    is wide enough, else a skylit double-height void) or a double-height living room. (None, []) when not asked or the
+    house can't hold it; the requirements check then tells the family."""
+    if not (brief.courtyard or brief.double_height_living):
+        return None, []
+    if brief.courtyard:
+        mode, rooms = concept_rooms("outdoor_room", strat, env, r)
+        return (mode, rooms) if rooms is not None else (None, [])
+    first = 1 if strat["stilt"] else 0
+    if strat["floors"] - (0 if strat["stilt"] else 1) < 1:
+        return None, []
+    void = generator._room(f"void_{first + 1}", "void", first + 1, 1, r)
+    return "void", [void]
+
+
 def _needs(rm, floor_rooms, private=False):
     """Which rooms this one must open onto (any one of them). Private: bedrooms and study only off a passage/lounge;
     the elders' room is always private when its floor has a passage."""
@@ -173,6 +189,16 @@ def _needs(rm, floor_rooms, private=False):
         return of("living", "dining")
     if t == "void":  # overlooked from the passage or lounge of the floor it opens on
         return of(*CIRC)
+    if rid.startswith("dress_"):  # a dressing room opens only into its own bedroom
+        return [o for o in floor_rooms if o["id"] == rid[len("dress_"):]]
+    if t in ("pantry", "kitchen_work"):
+        return of("kitchen")
+    if t == "mud":  # side door from outside; inside, to the kitchen (deliveries) or the hall
+        return of("kitchen", "kitchen_work", *CIRC)
+    if t == "gym":
+        return of(*CIRC)
+    if t == "deck":
+        return of("living", "dining", "lounge")
     return []
 
 
@@ -263,6 +289,8 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
     mode, extra = concept_rooms(concept, strat, env, r)
     if extra is None:
         return _Outcome("infeasible", {"concept": concept}, f"The {concept} concept needs a wider plot or a second storey.")
+    if not concept:  # the family's own courtyard / double-height living from the brief
+        mode, extra = brief_spaces(brief, strat, env, r)
     rooms += extra
     if mode == "void":  # the double-height living room must be big enough to hold the void and still seat the family
         for rm in rooms:
@@ -485,7 +513,8 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
         m.Maximize(sum(terms))
 
         sol = cp_model.CpSolver()
-        sol.parameters.max_time_in_seconds = TIME_LIMIT_S * (CONCEPT_TIME_X if concept else 1)  # concept homes are solved in the background
+        # a villa-sized programme (dressing rooms, working kitchen, courtyard...) gets proportionally more time
+        sol.parameters.max_time_in_seconds = TIME_LIMIT_S * (CONCEPT_TIME_X if concept else 1) * max(1.0, min(4.0, (len(rooms) - 12) / 4))  # concept homes are solved in the background
         sol.parameters.num_workers = WORKERS
         sol.parameters.random_seed = rng.randrange(1000)
         status = sol.Solve(m)
@@ -532,6 +561,8 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
                    hint["arrangement"] if hint else "solver", hint["id"] if hint else None, rng)
     if concept:
         c["layout"]["concept"] = {"id": concept, "mode": mode}
+    elif mode:  # the brief's own courtyard / double-height living: geometry reads the mode to open it to the sky
+        c["layout"]["concept"] = {"id": None, "mode": mode}
         c["arrangement"] = f"concept:{concept}" + (f":{mode}" if mode and mode != concept else "")
     return c
 

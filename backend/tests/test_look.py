@@ -69,3 +69,25 @@ def test_symmetric_front_centres_the_street_door():
     from backend.app.services import geometry
     assert geometry.symmetric_front(geo) == 1
     assert abs(door.offset_m + door.width_m / 2 - 5.0) < 0.01
+
+
+def test_tall_openings_scale_heights_and_cost():
+    from backend.app.services import derive, pack
+    tall = pack.for_brief(Brief(plot_width_ft=40, plot_depth_ft=60, tall_openings=True))
+    std = pack.for_brief(Brief(plot_width_ft=40, plot_depth_ft=60))
+    assert tall["floor_height_m"] == 3.66 and tall["door_h_m"] == 2.74 and std["floor_height_m"] == 3.0
+    assert pack.stair_box(tall)["risers"] > pack.stair_box(std)["risers"]
+    assert abs(derive.cand_height_factor({"rules": tall}) - 1.22) < 1e-9 and derive.cand_height_factor({"rules": std}) == 1.0
+    assert abs(derive.openings_factor({"rules": tall}) - 2.74 / 2.1) < 1e-9
+
+
+def test_villa_programme_adds_the_architects_rooms():
+    from backend.app.services import generator, pack
+    b = Brief(plot_width_ft=60, plot_depth_ft=90, floors_wanted=2, couples=2, kids=1, dressing_all=True, mud_room=True,
+              pantry=True, working_kitchen=True, gym=True, deck=True)
+    rooms = generator.program(b, pack.for_brief(b), 2, "two_wheeler", False)
+    types = {x["type"] for x in rooms}
+    assert {"dress", "mud", "pantry", "kitchen_work", "gym", "deck"} <= types
+    beds = [x["id"] for x in rooms if x["type"].startswith("bedroom")]
+    assert {f"dress_{b_}" for b_ in beds} <= {x["id"] for x in rooms}  # a dressing room for every bedroom
+    assert "deck" in generator.NON_FSI

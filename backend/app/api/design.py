@@ -505,7 +505,7 @@ def what_if(house_id: str, body: WhatIfIn, _u: Optional[str] = Depends(require_e
         upd["guest_room"] = True
     elif body.change == "floor":
         r = pack.for_brief(brief)
-        if strat["floors"] + 1 > int(r["max_height_m"] // pack.FLOOR_HEIGHT_M):
+        if strat["floors"] + 1 > int(r["max_height_m"] // pack.floor_h(r)):
             raise HTTPException(status_code=422, detail="The height limit on this plot doesn't allow another floor.")
         strat["floors"] += 1
         upd["floors_wanted"] = strat["floors"]
@@ -638,6 +638,7 @@ def _dxf(twin, name: str, anonymous: bool = False):
             rect(f"ROOMS_F{fl.floor_no}", x, y, w, d)
             text("LABELS", x + 0.15, y + d / 2, 0.25, f"{r.name} {w:.2f}x{d:.2f}m")
         walls = {w.id: w for w in geo.walls} if geo else {}
+        tag_of = ((md.get("schedules") or {}).get("openings") or {}).get("tag_of", {})
         for o in (o for o in (geo.openings if geo else []) if o.floor == fl.floor_no):  # placed doors and windows
             w = walls[o.wall]
             L = max(((w.x1 - w.x0) ** 2 + (w.y1 - w.y0) ** 2) ** 0.5, 1e-9)
@@ -647,11 +648,13 @@ def _dxf(twin, name: str, anonymous: bool = False):
             if o.kind in ("window", "vent"):
                 for e in (-0.05, 0.05):
                     line("WINDOWS", ax - uy * e, ay + ux * e, bx - uy * e, by + ux * e)
+                if o.id in tag_of:  # type tag, keyed to the schedule
+                    text("WINDOWS", (ax + bx) / 2 + uy * 0.3, (ay + by) / 2 - ux * 0.3, 0.15, tag_of[o.id])
             else:
                 line("DOORS", ax, ay, bx, by)
                 if o.kind == "door":  # the leaf drawn open at 90 degrees
                     line("DOORS", ax, ay, ax - uy * o.width_m, ay + ux * o.width_m)
-                text("DOORS", (ax + bx) / 2, (ay + by) / 2 + 0.05, 0.12, f"{o.id} {o.clear_width_m:.2f}")
+                text("DOORS", (ax + bx) / 2, (ay + by) / 2 + 0.05, 0.12, f"{tag_of.get(o.id, o.id)} {o.clear_width_m:.2f}")
         for c in twin.structure.columns:
             cx, cy = ox + sx + c.x * FT, sy + c.y * FT
             w, d = c.size_mm / 1000, (c.size_y_mm or c.size_mm) / 1000
@@ -682,6 +685,23 @@ def _dxf(twin, name: str, anonymous: bool = False):
         text("S_BBS", 0, ty, 0.3, f"BAR BENDING SCHEDULE  total {sd['bbs']['total_kg']} kg")
         for k, r in enumerate(sd["bbs"]["rows"]):
             text("S_BBS", 0, ty - 0.45 * (k + 1), 0.2, f"{r['member']} {r['mark']} {r['count']} x {r['dia_mm']} mm cut {r['cut_length_m']} m {r['kg']} kg")
+    sch = md.get("schedules") or {}
+    if sch:  # door and window schedule, then the area statement, below the plans (as on an architect's sheet)
+        ty = -(pd + 4) if sd.get("status") != "done" else -(2 * pd + 12)
+        text("SCHEDULE", 0, ty, 0.35, "DOOR AND WINDOW SCHEDULE")
+        for k, t in enumerate(sch["openings"]["types"]):
+            sill = f" SILL {t['sill_m']:.2f}" if t["sill_m"] else ""
+            text("SCHEDULE", 0, ty - 0.45 * (k + 1), 0.2, f"{t['tag']}  {t['kind'].upper()}  {t['width_ft_in']}(W) X {t['height_ft_in']}(H)  "
+                 f"{t['width_m']:.2f} x {t['height_m']:.2f} m{sill}  NOS {t['count']}  {', '.join(t['where'])[:80]}")
+        a = sch["areas"]
+        ay0 = ty - 0.45 * (len(sch["openings"]["types"]) + 2)
+        text("SCHEDULE", 0, ay0, 0.35, "AREA STATEMENT")
+        rows = [f"FLOOR {fr['floor']}  BUILT UP {fr['built_up_m2']} m2 ({fr['built_up_sqft']} SQ.FT)"
+                + "".join(f"  {k.upper()} {v['m2']} m2" for k, v in fr["open"].items()) for fr in a["floors"]]
+        rows += [f"TOTAL BUILT UP {a['total_built_up_m2']} m2 ({a['total_built_up_sqft']} SQ.FT)",
+                 f"PLOT {a['plot_m2']} m2 ({a['plot_sqft']} SQ.FT)  FSI USED {a['fsi_used']}  GROUND COVERAGE {a['ground_coverage']}"]
+        for k, row in enumerate(rows):
+            text("SCHEDULE", 0, ay0 - 0.45 * (k + 1), 0.2, row)
     if geo is not None:  # the section beside the plans: levels, slabs, the courtyard or void, the noon sun
         from backend.app.services import section
         sec = section.build(geo, md.get("city", "mumbai"), {"North": "N", "South": "S", "East": "E", "West": "W"}.get(twin.plot.orientation, "E"))

@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "learned", "critic.json")
-ALIAS = {"bedroom_elder": "bedroom", "bedroom_guest": "bedroom", "help": "bedroom", "lounge": "living", "laundry": "utility"}
+ALIAS = {"bedroom_elder": "bedroom", "bedroom_guest": "bedroom", "help": "bedroom", "lounge": "living", "laundry": "utility",
+         "dress": "utility", "pantry": "utility", "mud": "utility", "kitchen_work": "kitchen", "gym": "bedroom", "deck": "balcony"}
 
 
 @cache

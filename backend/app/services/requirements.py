@@ -143,7 +143,15 @@ def check(brief: Brief, cand: Dict[str, Any], tradition_veto: bool = False, twin
             ("room.puja", ("puja",), brief.puja != "none", lambda r: r["type"] == "puja"),
             ("room.guest", ("guest_room",), brief.guest_room, lambda r: r["id"] == "bedroom_guest"),
             ("room.help", ("help_room",), brief.help_room, lambda r: r["type"] == "help"),
-            ("room.store", ("store_room",), brief.store_room, lambda r: r["type"] == "store")):
+            ("room.store", ("store_room",), brief.store_room, lambda r: r["type"] == "store"),
+            ("room.dress", ("master_dressing", "dressing_all"), brief.master_dressing or brief.dressing_all, lambda r: r["type"] == "dress"),
+            ("room.mud", ("mud_room",), brief.mud_room, lambda r: r["type"] == "mud"),
+            ("room.pantry", ("pantry",), brief.pantry, lambda r: r["type"] == "pantry"),
+            ("room.working_kitchen", ("working_kitchen",), brief.working_kitchen, lambda r: r["type"] == "kitchen_work"),
+            ("room.gym", ("gym",), brief.gym, lambda r: r["type"] == "gym"),
+            ("room.deck", ("deck",), brief.deck, lambda r: r["type"] == "deck"),
+            ("space.courtyard", ("courtyard",), brief.courtyard, lambda r: r["type"] in ("courtyard", "void")),
+            ("space.double_height", ("double_height_living",), brief.double_height_living, lambda r: r["type"] == "void")):
         if want:
             n = len(has(pred))
             add(rid, fields, True, n > 0, n > 0, ["rooms", "route_screen"])

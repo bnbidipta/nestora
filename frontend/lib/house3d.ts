@@ -25,13 +25,13 @@ export interface Exterior {
   wall: string[]; window: string; frame: string; entrance: string; railing: string; roof_material: string; trim: string; boundary: string;
   wall_colour: string; accent_colour: string; porch_m: number;
   roof_form?: string; dormers?: string; facade_layout?: string; porch?: string; porch_side_m?: number;
-  front_bay?: string; eaves?: string; lighting?: string; landscape?: string;
+  front_bay?: string; eaves?: string; lighting?: string; landscape?: string; photo_view?: string; photo_time?: string;
 }
 interface Opening { a: number; b: number; bottom: number; top: number }
 type Side = 'front' | 'rear' | 'left' | 'right';
 
 const EXT_T = 0.75, INT_T = 0.4, DOOR_H = 7, SILL = 3, VENT_SILL = 5.5, PARAPET = 3.5, SLAB = 0.45;
-const OPEN_TYPES = ['porch', 'balcony'];
+const OPEN_TYPES = ['porch', 'balcony', 'deck'];
 /** window type -> [width factor (9 = whole wall), sill, head] in feet */
 const WIN: Record<string, [number, number, number]> = {
   floor_to_ceiling: [1.5, 0.4, DOOR_H + 0.5], large_glazing: [1.35, 2, DOOR_H], ribbon: [9, 4, 6.6], small_punched: [0.6, 3.5, 6.5],

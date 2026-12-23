@@ -54,7 +54,8 @@ OVERRIDES: Dict[str, Dict[str, Any]] = {
     # a working architect's Mediterranean villa: symmetric stone front, a centre bay stepping forward and up, a
     # stepped arch portal, arched windows, barrel-tile hip roofs with rafter tails, wall lights, palms and lawn
     "mediterranean": {"w": (0.5, 4, 1, 2), "pitch": 22, "roof": "hip", "facade": "symmetric", "front_bay": "projecting_centre",
-                      "eaves": "exposed_rafters", "lighting": "wall_lights", "landscape": "palms_lawn"},
+                      "eaves": "exposed_rafters", "lighting": "wall_lights", "landscape": "palms_lawn",
+                      "photo_view": "front_elevation", "photo_time": "dusk"},
     "prairie": {"w": (0.5, 5, 0.5, 1), "roof": "low_hip", "eave_m": 1.2},
     "ranch": {"w": (0.5, 5, 0.5, 1), "roof": "low_hip", "porch": "wrap_around"},
     "english_cottage": {"w": (0.3, 5, 0.5, 1), "pitch": 40, "roof": "gable", "dormers": "gable_dormers"},
@@ -101,7 +102,7 @@ def exterior(st: Dict[str, Any], overrides: Dict[str, Any]) -> Dict[str, Any]:
     p = prior(st)  # shape defaults: the style's own when it has one, else the design decides
     for k, pk, d in (("roof_form", "roof", "auto"), ("dormers", "dormers", "none"), ("facade_layout", "facade", "as_planned"), ("porch", "porch", "front"),
                      ("front_bay", "front_bay", "none"), ("eaves", "eaves", "plain"), ("lighting", "lighting", "none"),
-                     ("landscape", "landscape", "shrubs")):
+                     ("landscape", "landscape", "shrubs"), ("photo_view", "photo_view", "street"), ("photo_time", "photo_time", "golden_hour")):
         e.setdefault(k, p.get(pk, d))
     e.update(valid_overrides(overrides))
     return e
@@ -158,7 +159,7 @@ def build(brief, cand: Dict[str, Any], st: Dict[str, Any]) -> Dict[str, Any]:
     arch = cand.get("look_archetype") or default_archetype(brief.styles, str(cand.get("id", "")))
     env = cand["envelope"]
     span = min(env["width_m"], env["depth_m"])
-    walls_top = PLINTH_M + cand["floors"] * FLOOR_M
+    walls_top = PLINTH_M + cand["floors"] * r.get("floor_height_m", FLOOR_M)
     pitch = p["pitch"]
     rise = lambda pt: (span / 2) * math.tan(math.radians(pt))
     ex = exterior(st, getattr(brief, "exterior", {}) or {})

@@ -15,6 +15,12 @@ from typing import Any, Dict, Optional
 DATA = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "packs")
 FT = 0.3048
 FLOOR_HEIGHT_M = 3.0  # floor-to-floor; 2.75 m clear + slab
+TALL_FLOOR_M = 3.66   # 12 ft floor-to-floor, as a practising architect's villa set: 9 ft doors under the beams
+
+
+def floor_h(r: Dict[str, Any]) -> float:
+    """This design's floor-to-floor height (m): rules from for_brief carry it; bare rule packs use the standard."""
+    return r.get("floor_height_m", FLOOR_HEIGHT_M)
 
 
 def _merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
@@ -191,12 +197,18 @@ def envelope(plot_w_m: float, plot_d_m: float, r: Dict[str, Any]) -> Dict[str, f
 
 def stair_box(r: Dict[str, Any]) -> Dict[str, float]:
     """Dog-leg stair for one floor: two flights side by side plus a landing."""
-    risers = -(-int(FLOOR_HEIGHT_M * 1000) // int(r["stair_max_riser_mm"]))  # ceil
-    flight_run = (risers // 2) * r["stair_min_tread_mm"] / 1000
-    return {"width_m": 2 * r["stair_min_width_m"] + 0.1, "length_m": round(flight_run + r["stair_min_width_m"], 2), "risers": risers}
+    risers = -(-int(floor_h(r) * 1000) // int(r["stair_max_riser_mm"]))  # ceil
+    flight_run = -(-risers // 2) * r["stair_min_tread_mm"] / 1000  # the longer flight when the count is odd
+    landing = max(r["stair_min_width_m"], r.get("stair_landing_ratio", 1.0) * r["stair_min_width_m"])  # as checks.py asks; +0.1 for the solver grid
+    return {"width_m": 2 * r["stair_min_width_m"] + 0.1, "length_m": round(flight_run + landing + 0.1, 2), "risers": risers}
 
 
 def for_brief(brief) -> Dict[str, Any]:
     """The rules for a family's plot: their road, city, corner side and any professional overrides."""
     corner = (getattr(brief, "corner_side", None) or "right") if getattr(brief, "corner_plot", False) else None
-    return rules(brief.plot_width_ft * FT, brief.plot_depth_ft * FT, brief.road_width_m, brief.city, brief.overrides, corner)
+    r = dict(rules(brief.plot_width_ft * FT, brief.plot_depth_ft * FT, brief.road_width_m, brief.city, brief.overrides, corner))
+    tall = getattr(brief, "tall_openings", False)
+    # openings: (door head, window sill, window head) in m; tall ones rise to the 9 ft door head
+    r.update(floor_height_m=TALL_FLOOR_M if tall else FLOOR_HEIGHT_M, door_h_m=2.74 if tall else 2.1,
+             win_sill_m=0.6 if tall else 0.9, win_head_m=2.74 if tall else 2.1)
+    return r

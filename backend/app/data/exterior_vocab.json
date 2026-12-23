@@ -107,6 +107,14 @@
       "palms_lawn": "Palms, lawn and a paved path",
       "tropical": "Dense tropical planting",
       "minimal": "Gravel and a few plants"
+    }},
+    "photo_view": {"label": "Photo view", "options": {
+      "street": "From across the street",
+      "front_elevation": "Straight-on front view"
+    }},
+    "photo_time": {"label": "Photo light", "options": {
+      "golden_hour": "Golden hour",
+      "dusk": "Dusk, lights on"
     }}
   }
 }

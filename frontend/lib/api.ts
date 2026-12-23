@@ -131,6 +131,8 @@ export interface Brief {
   laundry: boolean;
   store_room: boolean;
   master_dressing: boolean;
+  dressing_all: boolean; mud_room: boolean; pantry: boolean; working_kitchen: boolean; gym: boolean; deck: boolean;
+  courtyard: boolean; double_height_living: boolean; sunken_living: boolean; tall_openings: boolean;
   room_sizes?: Record<string, number>; // m2 per room type; at least this big
   compact?: boolean; // set by the server when standard sizes don't fit
   terrace_garden: boolean;

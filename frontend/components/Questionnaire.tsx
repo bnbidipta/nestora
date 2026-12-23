@@ -18,6 +18,7 @@ const DEFAULT: Brief = {
   soil: 'black_cotton', floors_wanted: 2, parking: 'two_wheeler', cars: 0, two_wheelers: 1, flood_prone: false, future_extra_floor: false, lift: 'none', low_maintenance: false, budget_inr: 4000000, tier: 'standard', adults: 2, elders: 0, couples: 1, singles: 0, elder_couples: 0, elder_singles: 0, bedrooms: null,
   elder_mobility_issue: false, kids: 0, pets: false, wfh_people: 0, joint_family: false, rental_floor: false, puja: 'nook',
   kitchen: 'closed', bedroom_privacy: 'private', guest_room: false, help_room: false, laundry: false, store_room: false, master_dressing: false,
+  dressing_all: false, mud_room: false, pantry: false, working_kitchen: false, gym: false, deck: false, courtyard: false, double_height_living: false, sunken_living: false, tall_openings: false,
   terrace_garden: false, traditions: { vaastu: 'soft' }, styles: [], styles_locked: false, free_text: '',
 };
 
@@ -315,6 +316,16 @@ export default function Questionnaire() {
               <Toggle label={tl('laundry', 'Wash / utility area')} checked={b.laundry} onChange={(v) => set('laundry', v)} />
               <Toggle label={tl('store_room', 'Store room')} checked={b.store_room} onChange={(v) => set('store_room', v)} />
               <Toggle label={tl('master_dressing', 'Dressing area in master bedroom')} checked={b.master_dressing} onChange={(v) => set('master_dressing', v)} />
+              <Toggle label={tl('dressing_all', 'Dressing room with every bedroom')} checked={b.dressing_all} onChange={(v) => set('dressing_all', v)} />
+              <Toggle label={tl('working_kitchen', 'Show kitchen + working kitchen')} info="Cook, wash and store in a working kitchen behind; the show kitchen stays clean for guests." checked={b.working_kitchen} onChange={(v) => set('working_kitchen', v)} />
+              <Toggle label={tl('pantry', 'Pantry off the kitchen')} checked={b.pantry} onChange={(v) => set('pantry', v)} />
+              <Toggle label={tl('mud_room', 'Mud room (side entrance)')} info="Shoes, coats and deliveries come in by the kitchen, not through the living room." checked={b.mud_room} onChange={(v) => set('mud_room', v)} />
+              <Toggle label={tl('gym', 'Home gym')} checked={b.gym} onChange={(v) => set('gym', v)} />
+              <Toggle label={tl('deck', 'Rear deck / outdoor kitchen')} checked={b.deck} onChange={(v) => set('deck', v)} />
+              <Toggle label={tl('courtyard', 'Courtyard open to the sky')} info="On a narrow plot this becomes a skylit double-height space instead." checked={b.courtyard} onChange={(v) => set('courtyard', v)} />
+              <Toggle label={tl('double_height_living', 'Double-height living room')} checked={b.double_height_living} onChange={(v) => set('double_height_living', v)} />
+              <Toggle label={tl('sunken_living', 'Sunken living room')} info={b.elder_mobility_issue ? 'Not with someone who finds steps hard: the living room stays level.' : 'Three steps down from the hall.'} checked={b.sunken_living} onChange={(v) => set('sunken_living', v)} />
+              <Toggle label={tl('tall_openings', 'Tall ceilings, 9 ft doors and windows')} info="12 ft floor to floor, as in premium villas. Costs more, and fewer floors fit under the height limit." checked={b.tall_openings} onChange={(v) => set('tall_openings', v)} />
               <Toggle label={tl('terrace_garden', 'Terrace garden on top')} checked={b.terrace_garden} onChange={(v) => set('terrace_garden', v)} />
               <Toggle label={tl('rental_floor', 'Top floor as a rental unit')} info="Separate kitchen and entry." checked={b.rental_floor} onChange={(v) => set('rental_floor', v)} />
               {(() => {
@@ -329,6 +340,14 @@ export default function Questionnaire() {
                   ['room.puja', 'Puja space', b.puja !== 'none'],
                   ['room.help', 'Room for help', b.help_room],
                   ['room.store', 'Store room', b.store_room],
+                  ['room.dress', 'Dressing rooms', b.master_dressing || b.dressing_all],
+                  ['room.working_kitchen', 'Working kitchen', b.working_kitchen],
+                  ['room.pantry', 'Pantry', b.pantry],
+                  ['room.mud', 'Mud room', b.mud_room],
+                  ['room.gym', 'Gym', b.gym],
+                  ['room.deck', 'Deck', b.deck],
+                  ['space.courtyard', 'Courtyard', b.courtyard],
+                  ['space.double_height', 'Double-height living', b.double_height_living],
                 ];
                 const shown = asked.filter(([, , on]) => on);
                 return shown.length > 0 && (
@@ -489,6 +508,8 @@ const FIELD_LABEL: Record<string, string> = {
   joint_family: 'Joint family', rental_floor: 'Rental floor', puja: 'Puja', parking: 'Parking', floors_wanted: 'Floors', traditions: 'Cultural preferences', styles: 'Styles',
   plot_width_ft: 'Plot width (ft)', plot_depth_ft: 'Plot length (ft)', facing: 'Plot faces', corner_plot: 'Corner plot', lift: 'Lift',
   guest_room: 'Guest room', help_room: 'Help / servant room', master_dressing: 'Dressing room', store_room: 'Store room', laundry: 'Wash area',
+  dressing_all: 'Dressing rooms', mud_room: 'Mud room', pantry: 'Pantry', working_kitchen: 'Working kitchen', gym: 'Gym', deck: 'Deck',
+  courtyard: 'Courtyard', double_height_living: 'Double-height living', sunken_living: 'Sunken living', tall_openings: 'Tall ceilings',
 };
 
 function humanize(v: unknown): string {
