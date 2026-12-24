@@ -32,7 +32,7 @@ export default function ExteriorPanel({ houseId, current, onChanged }: { houseId
   if (!current) {  // designs made before exterior styling: one click applies the style's exterior
     return (
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card p-4 print:hidden" aria-label="Customise exterior">
-        <p className="text-sm text-ink/80">This design was made before exterior styling. Add its style's walls, windows, entrance and compound wall?</p>
+        <p className="text-sm text-ink/80">This design was made before exterior styling. Add its style&apos;s walls, windows, entrance and compound wall?</p>
         <button type="button" disabled={busy} onClick={() => send({ reset: true })} className="rounded-full bg-terra px-4 py-2 text-sm font-semibold text-white hover:bg-terra-dark disabled:opacity-50">{busy ? 'Applying…' : 'Turn on exterior styling'}</button>
         {msg && <p role="status" className="w-full text-sm text-gold-dark">{msg}</p>}
       </section>
@@ -44,7 +44,7 @@ export default function ExteriorPanel({ houseId, current, onChanged }: { houseId
     <section className="rounded-2xl border border-line bg-card p-4 print:hidden" aria-label="Customise exterior">
       <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-2 tabular-nums text-xs font-semibold uppercase tracking-wider text-ink"><Paintbrush className="h-4 w-4 text-gold-dark" aria-hidden />Customise exterior</h3>
-        <button type="button" disabled={busy} onClick={() => send({ reset: true })} className="inline-flex items-center gap-1 text-xs text-muted underline disabled:opacity-50"><RotateCcw className="h-3 w-3" aria-hidden />Back to the style's defaults</button>
+        <button type="button" disabled={busy} onClick={() => send({ reset: true })} className="inline-flex items-center gap-1 text-xs text-muted underline disabled:opacity-50"><RotateCcw className="h-3 w-3" aria-hidden />Back to the style&apos;s defaults</button>
       </div>
       <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send({ text }); }}>
         <label className="sr-only" htmlFor="ext-text">Describe the exterior you want</label>
