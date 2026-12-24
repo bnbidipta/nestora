@@ -109,8 +109,6 @@ def prompt_for(look: Dict[str, Any], counts: Optional[List[Dict[str, int]]] = No
         bits += ["at dusk, deep blue evening sky", "warm interior lights glowing through the windows", "exterior lights on"]
     else:
         bits += ["golden hour sunlight", "blue sky with soft clouds"]
-    if ex.get("photo_view") == "front_elevation":
-        bits.append("straight-on front elevation view, centred, symmetrical composition")
     bits.append(counts_text(counts or []))
     bits += ["weathered realistic materials", "photorealistic, sharp focus"]
     return ", ".join(b for b in bits if b)

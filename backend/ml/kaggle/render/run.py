@@ -6,8 +6,9 @@ The prompt comes from the backend (prompt.txt, written by scripts/render_batch.p
 Model: FLUX.2 [klein] 4B (Apache-2.0), fp16 on one T4 (picked in a bake-off against SDXL canny/depth and
 Z-Image-Turbo, which does not fit a T4). A photo is kept only if the building's outline stays where the exact depth map
 (depth.png, same camera) puts it and the snapshot's edges survive. Three seeds (the first try and two re-renders) are
-made; then an open vision model (Qwen2.5-VL 7B, after FLUX is freed) counts the windows and doors on the front wall of
-the snapshot and of each photo, and the first photo whose counts match is kept. None match: no photo, and
+made; then an open vision model (Qwen2.5-VL 7B, after FLUX is freed) finds the windows on the front wall of the
+snapshot and of each photo. Windows the image model invented are removed with LaMa (up to two rounds), and the first
+photo with every designed window, no invented one and its front door is kept. None: no photo, and
 <house_id>_rejected.json says why, so the app shows the 3D view and the batch doesn't retry every night.
 """
 import gc
@@ -24,7 +25,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from diffusers import Flux2KleinPipeline  # noqa: E402
-from PIL import Image, ImageFilter  # noqa: E402
+from PIL import Image  # noqa: E402
 
 _found = glob.glob("/kaggle/input/**/negative.txt", recursive=True)  # the mount path differs between Kaggle versions
 if not _found:
@@ -78,6 +79,8 @@ for house in sorted(d for d in glob.glob(os.path.join(DATA, "nest_*")) if os.pat
                    generator=torch.Generator("cuda").manual_seed(seed)).images[0]
         shape, rim = kept_shape(e, out), (outline_kept(depth, out) if depth else 1.0)
         print(f"{hid} seed {seed}: shape {shape:.2f} outline {rim:.2f} in {time.time() - t:.0f}s", flush=True)
+        if not (shape >= 0.8 and rim >= 0.9):
+            out.save(os.path.join(OUT, hid, f"{hid}_shape{seed}.jpg"), quality=70)  # kept for review
         if shape >= 0.8 and rim >= 0.9:  # bake-off: klein 0.91+/0.97+, the same photo shifted 60 px 0.63-0.75 outline
             cands.append((shape + rim, seed, out))
     jobs.append((hid, guide, sorted(cands, key=lambda c: -c[0])))
@@ -89,11 +92,12 @@ torch.cuda.empty_cache()
 from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration  # noqa: E402
 VLM = "Qwen/Qwen2.5-VL-7B-Instruct"
 vlm = Qwen2_5_VLForConditionalGeneration.from_pretrained(VLM, torch_dtype=torch.float16, device_map="auto",
-                                                         max_memory={0: "13GiB", 1: "6GiB"}).eval()  # room on T4 #2 for the repainter
-from diffusers import AutoPipelineForInpainting  # noqa: E402
-fill = AutoPipelineForInpainting.from_pretrained("diffusers/stable-diffusion-xl-1.0-inpainting-0.1",
-                                                 torch_dtype=torch.float16, variant="fp16")
-fill.enable_model_cpu_offload(gpu_id=1)  # one part on T4 #2 at a time, beside the vision model's share
+                                                         max_memory={0: "13GiB", 1: "9GiB"}).eval()  # room on T4 #2 for LaMa
+# LaMa (Apache-2.0), an object-removal model: fills a window's place with the wall around it and, unlike a diffusion
+# inpainter (tried: SDXL repainted a new window there), invents nothing. TorchScript weights, no extra packages.
+LAMA = "/kaggle/working/big-lama.pt"
+subprocess.run(["wget", "-q", "-O", LAMA, "https://github.com/enesmsahin/simple-lama-inpainting/releases/download/v0.1.0/big-lama.pt"], check=True)
+lama = torch.jit.load(LAMA, map_location="cuda:1").eval()
 vproc = AutoProcessor.from_pretrained(VLM, min_pixels=256 * 28 * 28, max_pixels=768 * 28 * 28)
 
 
@@ -121,24 +125,16 @@ def added(photo_boxes, design_boxes, pad=25):
     return [b for b in photo_boxes if not any(inside(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), d) for d in design_boxes)]
 
 
-def wall_over(img, boxes):
-    """Paints each invented window back to plain wall: SDXL inpainting on a crop around it, the surrounding wall as context."""
-    img = img.copy()
+def wall_over(img, boxes, pad=12):
+    """Removes each invented window (frame, sill and shadow included) with LaMa: the wall continues over it."""
+    m = Image.new("L", (W, H), 0)
     for b in boxes:
-        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-        side = min(int(max(b[2] - b[0], b[3] - b[1]) * 3) // 8 * 8 + 64, H)  # the window and wall around it
-        x0, y0 = int(min(max(cx - side / 2, 0), W - side)), int(min(max(cy - side / 2, 0), H - side))
-        crop = img.crop((x0, y0, x0 + side, y0 + side)).resize((1024, 1024))
-        m = Image.new("L", (side, side), 0)
-        m.paste(255, (int(b[0] - x0) - 6, int(b[1] - y0) - 6, int(b[2] - x0) + 6, int(b[3] - y0) + 6))
-        out = fill(prompt="plain solid exterior house wall, the same material and colour as the wall around it, no window, "
-                          "no opening, photorealistic", negative_prompt="window, door, opening, glass, frame, shutter",
-                   image=crop, mask_image=m.resize((1024, 1024)), strength=0.99, num_inference_steps=30,
-                   generator=torch.Generator("cpu").manual_seed(1)).images[0]
-        torch.cuda.empty_cache()
-        soft = m.filter(ImageFilter.GaussianBlur(4))
-        img.paste(out.resize((side, side)), (x0, y0), soft)
-    return img
+        m.paste(255, (int(b[0]) - pad, int(b[1]) - pad, int(b[2]) + pad, int(b[3]) + pad))
+    x = torch.from_numpy(np.asarray(img.resize((W, H)), np.float32) / 255).permute(2, 0, 1)[None].to("cuda:1")
+    k = torch.from_numpy((np.asarray(m) > 0).astype(np.float32))[None, None].to("cuda:1")
+    with torch.no_grad():
+        y = lama(x, k)[0].permute(1, 2, 0).clamp(0, 1).cpu().numpy()
+    return Image.fromarray((y * 255).astype(np.uint8)[:H, :W])
 
 
 def matches(out, design, want):
@@ -169,14 +165,18 @@ for hid, guide, cands in jobs:
     for _, seed, out in cands:
         got = counts(out)
         out.save(os.path.join(OUT, hid, f"{hid}_try{seed}.jpg"), quality=80)  # kept for review of a rejected photo
-        extra = added(windows(out), design)
-        if extra:  # windows the image model invented: paint them back to wall
-            out = wall_over(out, extra)
+        extra, n_out = added(windows(out), design), 0
+        for _ in range(2):  # windows the image model invented: remove them, then look again for any left
+            if not extra:
+                break
+            out, n_out = wall_over(out, extra), n_out + len(extra)
+            extra = added(windows(out), design)
+        if n_out:
             out.save(os.path.join(OUT, hid, f"{hid}_try{seed}_fixed.jpg"), quality=80)
             got = counts(out)
         ok = matches(out, design, want)
-        seen.append({"seed": seed, "windows": got[0], "doors": got[1], "painted_out": len(extra), "ok": ok})
-        print(f"{hid} seed {seed}: windows/doors {got} vs design {want}, {len(extra)} painted out, ok {ok}", flush=True)
+        seen.append({"seed": seed, "windows": got[0], "doors": got[1], "painted_out": n_out, "ok": ok})
+        print(f"{hid} seed {seed}: windows/doors {got} vs design {want}, {n_out} painted out, ok {ok}", flush=True)
         if ok:
             out.save(os.path.join(OUT, hid, f"{hid}_photo.jpg"), quality=90)
             break
