@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -39,7 +39,38 @@ def words(x: Any) -> str:
     return x.replace("_", " ") if isinstance(x, str) else ""
 
 
-def prompt_for(look: Dict[str, Any]) -> str:
+FLOOR_NAMES = ("ground floor", "first floor", "second floor", "third floor")
+
+
+def facade_counts(geo: Any) -> List[Dict[str, int]]:
+    """Windows and outside doors on the street face, floor by floor, from the design's geometry: the photo must show
+    exactly these (the image model likes to add windows)."""
+    if not geo:
+        return []
+    front = {w.id: w.floor for w in geo.walls if w.faces == "front"}
+    out: Dict[int, Dict[str, int]] = {}
+    for o in geo.openings:
+        if o.wall in front:
+            c = out.setdefault(front[o.wall], {"windows": 0, "doors": 0})
+            if o.kind == "window":
+                c["windows"] += 1
+            elif o.kind == "door" and None in o.connects:
+                c["doors"] += 1
+    return [{"floor": f, **out[f]} for f in sorted(out)]
+
+
+def counts_text(counts: List[Dict[str, int]]) -> str:
+    """'front wall: ground floor 1 window and 1 door; first floor 2 windows; no other windows or doors'"""
+    n = lambda k, w: f"{k} {w}{'' if k == 1 else 's'}"
+    parts = []
+    for c in counts:
+        bits = [n(c["windows"], "window")] if c["windows"] else []
+        bits += [n(c["doors"], "door")] if c["doors"] else []
+        parts.append(f"{FLOOR_NAMES[min(c['floor'], 3)]} {' and '.join(bits) or 'no windows or doors'}")
+    return ("exactly these on the front wall: " + "; ".join(parts) + "; no other windows or doors") if parts else ""
+
+
+def prompt_for(look: Dict[str, Any], counts: Optional[List[Dict[str, int]]] = None) -> str:
     """The photo prompt from the design's style and exterior choices: everything the family chose that the image model
     could get wrong is spelt out (roof shape, porch, entrance, windows, details, garden), so the photo shows their house."""
     ex = look.get("exterior") or {}
@@ -80,6 +111,7 @@ def prompt_for(look: Dict[str, Any]) -> str:
         bits += ["golden hour sunlight", "blue sky with soft clouds"]
     if ex.get("photo_view") == "front_elevation":
         bits.append("straight-on front elevation view, centred, symmetrical composition")
+    bits.append(counts_text(counts or []))
     bits += ["weathered realistic materials", "photorealistic, sharp focus"]
     return ", ".join(b for b in bits if b)
 
@@ -137,7 +169,7 @@ def make_photo(house_id: str, key: str, guide_png: bytes, depth_png: Optional[by
         _set(house_id, key, {"status": "queued", "key": key, "fallback": True})
         return
     try:
-        photo = repaint(guide_png, prompt_for(twin.metadata.get("look") or {}))
+        photo = repaint(guide_png, prompt_for(twin.metadata.get("look") or {}, facade_counts(twin.geometry)))
     finally:
         GPU_SLOTS.release()
     if photo is None:

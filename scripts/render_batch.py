@@ -79,7 +79,9 @@ def main():
         open(os.path.join(d, "guide.png"), "wb").write(httpx.get(m["render"]["guide"], timeout=60).raise_for_status().content)
         if m["render"].get("depth"):  # exact depth from the 3D model: the kernel's outline check
             open(os.path.join(d, "depth.png"), "wb").write(httpx.get(m["render"]["depth"], timeout=60).raise_for_status().content)
-        open(os.path.join(d, "prompt.txt"), "w", encoding="utf-8").write(photo.prompt_for(m.get("look") or {}))
+        from backend.app.models.twin import Geometry
+        geo = Geometry(**r["twin"]["geometry"]) if r["twin"].get("geometry") else None
+        open(os.path.join(d, "prompt.txt"), "w", encoding="utf-8").write(photo.prompt_for(m.get("look") or {}, photo.facade_counts(geo)))
 
     print(kaggle("datasets", "version", "-p", ".", "-m", f"batch {time.strftime('%Y-%m-%d %H:%M')}", "-r", "zip", cwd=DATA)[-200:])
     while "ready" not in kaggle("datasets", "status", "bnbidipta/nestora-renders").lower():
@@ -99,7 +101,13 @@ def main():
     for hid, rkey in keys.items():
         src = os.path.join(OUT, hid, f"{hid}_photo.jpg")
         if not os.path.exists(src):
-            print(hid, "no photo (shape check failed or the run errored)")
+            rej = os.path.join(OUT, hid, f"{hid}_rejected.json")
+            if os.path.exists(rej):  # every try changed the building or its windows: say so, don't retry nightly
+                cur = db.get("/houses", params={"select": "twin", "id": f"eq.{hid}"}).raise_for_status().json()[0]["twin"]
+                if (cur["metadata"].get("render") or {}).get("key") == rkey:
+                    cur["metadata"]["render"] = {"status": "failed", "key": rkey, "why": json.load(open(rej))["why"], "at": time.time()}
+                    db.patch("/houses", params={"id": f"eq.{hid}"}, json={"twin": cur}).raise_for_status()
+            print(hid, "no photo (shape or window check failed, or the run errored)")
             continue
         public = photo.upload(f"{hid}/{rkey}.jpg", open(src, "rb").read(), "image/jpeg")
         cur = db.get("/houses", params={"select": "twin", "id": f"eq.{hid}"}).raise_for_status().json()[0]["twin"]

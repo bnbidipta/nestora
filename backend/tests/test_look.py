@@ -117,3 +117,18 @@ def test_farmhouse_rules_by_state_with_a_generic_fallback():
     import pytest
     with pytest.raises(ValueError):
         Brief(plot_width_ft=250, plot_depth_ft=200)  # a town plot keeps its size limit
+
+
+def test_photo_prompt_spells_out_the_front_windows_and_doors():
+    from backend.app.models.twin import Geometry, Opening, Wall
+    from backend.app.services import photo
+    w = lambda f, faces: Wall(id=f"{faces}{f}", floor=f, x0=0, y0=0, x1=10, y1=0, thickness_m=0.23, sides=[None, "r"], faces=faces)
+    o = lambda i, k, f, wall, c: Opening(id=i, kind=k, floor=f, wall=wall, offset_m=1, width_m=1, height_m=1, sill_m=0.9,
+                                         clear_width_m=1, connects=c)
+    geo = Geometry.model_construct(walls=[w(0, "front"), w(1, "front"), w(0, "rear")], openings=[
+        o("a", "window", 0, "front0", ["r", None]), o("b", "door", 0, "front0", ["r", None]),
+        o("c", "window", 1, "front1", ["r", None]), o("d", "window", 1, "front1", ["r", None]),
+        o("e", "window", 0, "rear0", ["r", None])])
+    assert photo.facade_counts(geo) == [{"floor": 0, "windows": 1, "doors": 1}, {"floor": 1, "windows": 2, "doors": 0}]
+    p = photo.prompt_for({"style": "georgian"}, photo.facade_counts(geo))
+    assert "ground floor 1 window and 1 door; first floor 2 windows; no other windows or doors" in p

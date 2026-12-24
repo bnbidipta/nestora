@@ -10,7 +10,7 @@ import { Camera, Loader2 } from 'lucide-react';
 import { getHouse, requestPhoto, savePreview } from '@/lib/api';
 import { HouseTwin } from '@/lib/twin';
 
-export interface RenderInfo { status: 'queued' | 'working' | 'done'; key: string; photo?: string; ai?: boolean; fallback?: boolean; started?: number }
+export interface RenderInfo { status: 'queued' | 'working' | 'done' | 'failed'; key: string; why?: string; photo?: string; ai?: boolean; fallback?: boolean; started?: number }
 
 export default function PhotoRender({ twin, canEdit, onUpdate }: { twin: HouseTwin; canEdit: boolean; onUpdate: (t: HouseTwin) => void }) {
   const md = (twin.metadata ?? {}) as Record<string, any>;  // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -66,6 +66,11 @@ export default function PhotoRender({ twin, canEdit, onUpdate }: { twin: HouseTw
       <Camera className="h-5 w-5 shrink-0 text-gold-dark" aria-hidden />
       {render.status === 'working' ? (
         <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Painting your photo from the 3D model… usually under a minute.</span>
+      ) : render.status === 'failed' ? (
+        <>
+          <span className="flex-1">We couldn&apos;t make a photo that keeps your design exactly{render.why ? `: ${render.why}` : ''}. The 3D view above is accurate.</span>
+          {canEdit && <button type="button" onClick={make} disabled={busy} className="rounded-full border border-terra px-4 py-2 text-sm font-semibold text-terra hover:bg-terra/10 disabled:opacity-60">{busy ? 'Starting…' : 'Try again'}</button>}
+        </>
       ) : render.fallback ? (
         <span>The fast renderer is busy, so your photo is queued for the next batch; it will appear here within a few hours.</span>
       ) : canEdit ? (
