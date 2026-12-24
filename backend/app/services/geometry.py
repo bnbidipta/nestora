@@ -282,6 +282,13 @@ def build(brief, cand: Dict[str, Any], structural: Optional[Dict[str, Any]] = No
                 fronts = [w for w in fw if w.faces == "front" and rm["id"] in w.sides and w.kind == "wall"]
                 if fronts and add("door", max(fronts, key=_length), entry_leaf, rm["id"], None, swing=rm["id"], threshold=12):
                     break
+            for rm in (x for x in fr if x["type"] == "mud"):  # the mud room is the back door: garden, farm, service
+                leaf = r["door_main_mm"] / 1000  # an outside door: main-door width (checks.door.width)
+                outer = [w for w in fw if w.kind == "wall" and rm["id"] in w.sides and None in w.sides and _length(w) >= leaf + 2 * CORNER]
+                outer.sort(key=lambda w: (w.faces != "front", _length(w)), reverse=True)
+                for w in outer:
+                    if add("door", w, leaf, rm["id"], None, swing=rm["id"], threshold=12):
+                        break
         for porch in (rm for rm in fr if rm["type"] == "porch"):
             for o in sorted(pair.get(porch["id"], {})):
                 fits = _length(longest(porch["id"], o)) >= entry_leaf + 2 * CORNER

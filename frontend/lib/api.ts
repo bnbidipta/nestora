@@ -94,6 +94,7 @@ export interface Brief {
   build_type: 'new_plot' | 'renovation' | 'flat_interior';
   city: string;
   plot_kind: 'urban' | 'farmhouse';
+  parking_place: 'covered' | 'open_drive';
   state: string;
   plot_width_ft: number;
   plot_depth_ft: number;

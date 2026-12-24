@@ -94,16 +94,20 @@ def _min_area(t: str, r: Dict[str, Any]) -> float:
 
 def _room(rid: str, t: str, floor: int, prio: int, r: Dict[str, Any]) -> Dict[str, Any]:
     spec = TYPES[t]
-    return {"id": rid, "type": t, "floor": floor, "prio": prio, "zone": spec["zone"],
+    rm = {"id": rid, "type": t, "floor": floor, "prio": prio, "zone": spec["zone"],
             "min_w": spec.get("min_w", 0), "min_d": spec.get("min_d", 0),
-            "min_area": max(_min_area(t, r), FARM_MIN.get(t, 0) * 0.85 if r.get("farmhouse") else 0),
+            "min_area": max(_min_area(t, r), FARM_MIN.get(rid, FARM_MIN.get(t, 0)) * 0.85 if r.get("farmhouse") else 0),
             "weight": spec.get("weight", 0), "hab": spec["hab"], "ext": spec["ext"], "wet": spec.get("wet", False),
             **({"max_area": round((MAX_AREA.get(t) or 30.0) * FARM_X, 1)} if r.get("farmhouse") and t not in ("stair", "lift") else {})}
+    if "max_area" in rm:  # a farmhouse room's cap never below its own floor
+        rm["max_area"] = max(rm["max_area"], round(rm["min_area"] * 1.3, 1))
+    return rm
 
 
 # room sizes from a practising architect's farmhouse set (m2): the floor a farmhouse room starts from, 15% leeway
 FARM_MIN = {"living": 50.0, "bedroom_master": 35.0, "bedroom": 17.5, "bedroom_elder": 17.5, "kitchen": 24.0,
-            "kitchen_work": 7.6, "dress": 5.0, "mud": 9.8, "pantry": 6.0, "toilet": 5.2, "lounge": 21.0, "gym": 20.0}
+            "kitchen_work": 7.6, "dress": 5.0, "mud": 9.8, "pantry": 6.0, "toilet": 5.2, "lounge": 21.0, "gym": 20.0,
+            "toilet_master": 18.4, "deck": 15.0}  # master bath 16'6" x 12'; deck 20 x 8 ft
 FARM_X = 1.7  # farmhouse rooms run larger: the architect's villa set had a 26x21 ft living and a 26x14.5 ft master
 
 
@@ -135,7 +139,8 @@ def program(brief: Brief, r: Dict[str, Any], floors: int, parking: str, stilt: b
         add("entrance", "entrance", 0, 1)
     elif parking == "car":
         add("porch", "porch", 0, 1)
-        rooms[-1].update(parking_bays(brief.cars, brief.independent_cars))
+        if brief.parking_place != "open_drive":  # open drive: the cars stand in the front yard; the porch is the entrance
+            rooms[-1].update(parking_bays(brief.cars, brief.independent_cars))
         # a separate front door only where the frontage can't hold the bays and the living room side by side; otherwise
         # the living room is the front door (a smaller model, solved faster)
         env_w = pack.envelope(brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT, r)["width_m"]
@@ -182,20 +187,21 @@ def program(brief: Brief, r: Dict[str, Any], floors: int, parking: str, stilt: b
             add("toilet_master", "toilet", f, 1)
         else:
             add(f"bedroom_{i + 1}", "bedroom", f, 1 if i < 2 else 2)
+    # rooms the family asked for are kept like a bedroom (prio 2): dropped only when they truly cannot fit
     if brief.master_dressing or brief.dressing_all:
         for b in [x for x in rooms if x["type"] in ("bedroom_master", "bedroom", "bedroom_elder")
                   and (brief.dressing_all or x["type"] == "bedroom_master")]:
-            add(f"dress_{b['id']}", "dress", b["floor"], 2 if b["type"] == "bedroom_master" else 3)
+            add(f"dress_{b['id']}", "dress", b["floor"], 2)
     if brief.working_kitchen:
         add("kitchen_work", "kitchen_work", g, 2)
     if brief.pantry:
-        add("pantry", "pantry", g, 3)
+        add("pantry", "pantry", g, 2)
     if brief.mud_room:
-        add("mud_room", "mud", g, 3)
+        add("mud_room", "mud", g, 2)
     if brief.gym and not brief.compact:
-        add("gym", "gym", upper[-1] if len(upper) > 1 else g, 3)
+        add("gym", "gym", upper[-1] if len(upper) > 1 else g, 2)
     if brief.deck:
-        add("deck", "deck", g, 3)
+        add("deck", "deck", g, 2)
     if brief.guest_room and not brief.compact:  # compact: guests sleep on the living room sofa-cum-bed
         add("bedroom_guest", "bedroom", g if not brief.elders else upper[0], 2)
     for f in upper:

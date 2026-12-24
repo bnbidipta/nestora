@@ -39,6 +39,8 @@ def parking(brief: Brief, cand: Dict[str, Any], twin=None) -> Dict[str, Any]:
     - a column standing inside the bay (from the structural grid) blocks it;
     - tandem positions count only when the family doesn't need each car to leave on its own.
     Fitting a rectangle is not access: `access` says what was checked and what was assumed."""
+    if brief.parking_place == "open_drive":
+        return open_drive(brief, cand)
     rooms = cand["layout"]["rooms"]
     env = cand.get("envelope") or {}
     plot_w = brief.plot_width_ft * FT
@@ -72,6 +74,22 @@ def parking(brief: Brief, cand: Dict[str, Any], twin=None) -> Dict[str, Any]:
             out["access"].append("columns_checked")
         out["cars"] += usable * (1 if brief.independent_cars else rows)
     return out
+
+
+DRIVE_GAP_M = 1.0  # clear between a parked car and the house
+DRIVE_SHARE = 0.6  # of the plot's width given to the drive; the rest is path and garden
+
+
+def open_drive(brief: Brief, cand: Dict[str, Any]) -> Dict[str, Any]:
+    """Cars on an open drive in the front yard: bays across part of the frontage, as deep as the front setback allows
+    (a car's length plus a gap from the house, tandem behind only if the family allows it)."""
+    depth = float((cand.get("rules") or {}).get("setback_front_m") or 0)
+    cols = int(brief.plot_width_ft * FT * DRIVE_SHARE // CAR_W)
+    rows = max(0, int((depth - DRIVE_GAP_M + 1e-6) // CAR_L))
+    cars = cols * (rows if not brief.independent_cars else min(rows, 1))
+    blocked = [] if rows else [f"the front setback is {depth:.1f} m; an open drive needs {CAR_L + DRIVE_GAP_M:.1f} m"]
+    return {"cars": cars, "positions": cols * rows, "arrangement": "open_drive", "access": ["open_drive", "gate_assumed"],
+            "blocked": blocked, "drive": {"cols": cols, "rows": rows, "depth_m": depth}}
 
 
 def street_route(brief: Brief, cand: Dict[str, Any]) -> Dict[str, Any]:

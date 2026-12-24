@@ -132,3 +132,12 @@ def test_photo_prompt_spells_out_the_front_windows_and_doors():
     assert photo.facade_counts(geo) == [{"floor": 0, "windows": 1, "doors": 1}, {"floor": 1, "windows": 2, "doors": 0}]
     p = photo.prompt_for({"style": "georgian"}, photo.facade_counts(geo))
     assert "ground floor 1 window and 1 door; first floor 2 windows; no other windows or doors" in p
+
+
+def test_open_drive_parks_cars_in_a_deep_front_setback():
+    from backend.app.services import requirements
+    b = Brief(plot_width_ft=120, plot_depth_ft=113, plot_kind="farmhouse", parking="car", cars=2, parking_place="open_drive")
+    deep = requirements.open_drive(b, {"rules": {"setback_front_m": 6.0}})
+    shallow = requirements.open_drive(b, {"rules": {"setback_front_m": 3.0}})
+    assert deep["cars"] >= 2 and not deep["blocked"]
+    assert shallow["cars"] == 0 and "front setback" in shallow["blocked"][0]

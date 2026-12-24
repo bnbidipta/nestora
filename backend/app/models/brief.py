@@ -29,6 +29,7 @@ class Brief(BaseModel):
     cars: int = Field(default=1, ge=0, le=4)
     # each car must be able to leave without moving another (side by side); False allows tandem (one behind the other)
     independent_cars: bool = True
+    parking_place: Literal["covered", "open_drive"] = "covered"  # covered: a car porch in the house; open_drive: the front yard
     # the vehicle gate on the frontage: [from, to] in ft from the plot's left corner as seen from the road (site survey);
     # None: not surveyed, a gate is assumed wherever the car bay meets the front setback
     gate_ft: Optional[List[float]] = Field(default=None, min_length=2, max_length=2)

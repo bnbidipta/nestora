@@ -14,7 +14,7 @@ import { getConsent, track } from '@/lib/analytics';
 import PlotSize from '@/components/PlotSize';
 
 const DEFAULT: Brief = {
-  build_type: 'new_plot', city: 'mumbai', plot_kind: 'urban', state: '', plot_width_ft: 30, plot_depth_ft: 40, road_width_m: 9, facing: 'E', corner_plot: false,
+  build_type: 'new_plot', city: 'mumbai', plot_kind: 'urban', state: '', parking_place: 'covered', plot_width_ft: 30, plot_depth_ft: 40, road_width_m: 9, facing: 'E', corner_plot: false,
   soil: 'black_cotton', floors_wanted: 2, parking: 'two_wheeler', cars: 0, two_wheelers: 1, flood_prone: false, future_extra_floor: false, lift: 'none', low_maintenance: false, budget_inr: 4000000, tier: 'standard', adults: 2, elders: 0, couples: 1, singles: 0, elder_couples: 0, elder_singles: 0, bedrooms: null,
   elder_mobility_issue: false, kids: 0, pets: false, wfh_people: 0, joint_family: false, rental_floor: false, puja: 'nook',
   kitchen: 'closed', bedroom_privacy: 'private', guest_room: false, help_room: false, laundry: false, store_room: false, master_dressing: false,
@@ -237,7 +237,7 @@ export default function Questionnaire() {
                 { value: 'renovation', label: 'Renovate a house (coming soon)' },
                 { value: 'flat_interior', label: 'Flat interiors (coming soon)' },
               ]} />
-              <Select label={tl('plot_kind', 'Kind of plot')} value={b.plot_kind} onChange={(v) => set('plot_kind', v as Brief['plot_kind'])}
+              <Select label={tl('plot_kind', 'Kind of plot')} value={b.plot_kind} onChange={(v) => { setB((x) => ({ ...x, plot_kind: v as Brief['plot_kind'], parking_place: v === 'farmhouse' ? 'open_drive' : 'covered' })); setTouched((t) => new Set(t).add('plot_kind')); }}
                 info="A farmhouse uses your state's farmhouse rules (setbacks, ground coverage, height); where we don't have them yet, a generic set marked for checking."
                 options={[{ value: 'urban', label: 'Town or city plot' }, { value: 'farmhouse', label: 'Farmhouse / rural land' }]} />
               {farm && (
@@ -307,6 +307,11 @@ export default function Questionnaire() {
                 setB((x) => ({ ...x, cars: v, parking: parkingOf(v, x.two_wheelers) }));
                 setTouched((t) => new Set(t).add('cars').add('parking'));
               }} />
+              {b.cars >= 1 && (
+                <Select label={tl('parking_place', 'Where the cars park')} value={b.parking_place} onChange={(v) => set('parking_place', v as Brief['parking_place'])}
+                  info="Covered: a car porch built into the house. Open drive: cars stand on a paved drive in the front yard, which needs a deep front setback (farmhouses)."
+                  options={[{ value: 'covered', label: 'Covered car porch in the house' }, { value: 'open_drive', label: 'Open drive in the front yard' }]} />
+              )}
               {b.cars >= 2 && (
                 <Toggle label="Each car must be able to leave on its own" checked={b.independent_cars ?? true} onChange={(v) => set('independent_cars', v)}
                   info="On: cars park side by side. Off: one may park behind the other (tandem), which needs less width." />
