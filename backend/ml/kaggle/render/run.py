@@ -24,7 +24,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from diffusers import Flux2KleinPipeline  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageFilter  # noqa: E402
 
 _found = glob.glob("/kaggle/input/**/negative.txt", recursive=True)  # the mount path differs between Kaggle versions
 if not _found:
@@ -88,8 +88,66 @@ gc.collect()
 torch.cuda.empty_cache()
 from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration  # noqa: E402
 VLM = "Qwen/Qwen2.5-VL-7B-Instruct"
-vlm = Qwen2_5_VLForConditionalGeneration.from_pretrained(VLM, torch_dtype=torch.float16, device_map="auto").eval()
+vlm = Qwen2_5_VLForConditionalGeneration.from_pretrained(VLM, torch_dtype=torch.float16, device_map="auto",
+                                                         max_memory={0: "13GiB", 1: "6GiB"}).eval()  # room on T4 #2 for the repainter
+from diffusers import AutoPipelineForInpainting  # noqa: E402
+fill = AutoPipelineForInpainting.from_pretrained("diffusers/stable-diffusion-xl-1.0-inpainting-0.1",
+                                                 torch_dtype=torch.float16, variant="fp16")
+fill.enable_model_cpu_offload(gpu_id=1)  # one part on T4 #2 at a time, beside the vision model's share
 vproc = AutoProcessor.from_pretrained(VLM, min_pixels=256 * 28 * 28, max_pixels=768 * 28 * 28)
+
+
+def _ask(img, q, n=30):
+    msgs = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": q}]}]
+    x = vproc(text=[vproc.apply_chat_template(msgs, add_generation_prompt=True)], images=[img], return_tensors="pt").to(vlm.device)
+    with torch.no_grad():
+        a = vproc.batch_decode(vlm.generate(**x, max_new_tokens=n, do_sample=False)[:, x["input_ids"].shape[1]:], skip_special_tokens=True)[0]
+    _, gh, gw = x["image_grid_thw"][0].tolist()
+    return a, (gw * 14, gh * 14)  # the size the model saw: its boxes are in these pixels
+
+
+def windows(img):
+    """Boxes (x0, y0, x1, y1, in W x H pixels) of the windows on the front wall."""
+    a, (mw, mh) = _ask(img, "Locate every window on the front wall of the house (not the gate or compound wall). "
+                            "Output the bounding boxes as JSON: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"window\"}]", 600)
+    sx, sy = W / mw, H / mh
+    return [(b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy) for b in
+            (json.loads(m)["bbox_2d"] for m in re.findall(r'\{[^{}]*"bbox_2d"[^{}]*\}', a)) if len(b) == 4]
+
+
+def added(photo_boxes, design_boxes, pad=25):
+    """Windows in the photo whose centre is in no window of the snapshot (padded): the ones the image model invented."""
+    inside = lambda c, b: b[0] - pad <= c[0] <= b[2] + pad and b[1] - pad <= c[1] <= b[3] + pad
+    return [b for b in photo_boxes if not any(inside(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), d) for d in design_boxes)]
+
+
+def wall_over(img, boxes):
+    """Paints each invented window back to plain wall: SDXL inpainting on a crop around it, the surrounding wall as context."""
+    img = img.copy()
+    for b in boxes:
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        side = min(int(max(b[2] - b[0], b[3] - b[1]) * 3) // 8 * 8 + 64, H)  # the window and wall around it
+        x0, y0 = int(min(max(cx - side / 2, 0), W - side)), int(min(max(cy - side / 2, 0), H - side))
+        crop = img.crop((x0, y0, x0 + side, y0 + side)).resize((1024, 1024))
+        m = Image.new("L", (side, side), 0)
+        m.paste(255, (int(b[0] - x0) - 6, int(b[1] - y0) - 6, int(b[2] - x0) + 6, int(b[3] - y0) + 6))
+        out = fill(prompt="plain solid exterior house wall, the same material and colour as the wall around it, no window, "
+                          "no opening, photorealistic", negative_prompt="window, door, opening, glass, frame, shutter",
+                   image=crop, mask_image=m.resize((1024, 1024)), strength=0.99, num_inference_steps=30,
+                   generator=torch.Generator("cpu").manual_seed(1)).images[0]
+        torch.cuda.empty_cache()
+        soft = m.filter(ImageFilter.GaussianBlur(4))
+        img.paste(out.resize((side, side)), (x0, y0), soft)
+    return img
+
+
+def matches(out, design, want):
+    """The photo shows the design's front: no invented window, no designed window missing (by position, not by a count
+    the model may read differently between a 3D snapshot and a photo), and a front door where the design has one."""
+    got = windows(out)
+    missing = [d for d in design if added([d], got)]  # a designed window with no photo window on it
+    doors = counts(out)[1]
+    return not added(got, design) and not missing and (doors or 0) >= min(want[1] or 0, 1)
 
 
 def counts(img):
@@ -106,13 +164,20 @@ def counts(img):
 
 for hid, guide, cands in jobs:
     want = counts(guide)
+    design = windows(guide)
     seen = []
     for _, seed, out in cands:
         got = counts(out)
-        seen.append({"seed": seed, "windows": got[0], "doors": got[1]})
         out.save(os.path.join(OUT, hid, f"{hid}_try{seed}.jpg"), quality=80)  # kept for review of a rejected photo
-        print(f"{hid} seed {seed}: windows/doors {got} vs design {want}", flush=True)
-        if None not in want and got == want:
+        extra = added(windows(out), design)
+        if extra:  # windows the image model invented: paint them back to wall
+            out = wall_over(out, extra)
+            out.save(os.path.join(OUT, hid, f"{hid}_try{seed}_fixed.jpg"), quality=80)
+            got = counts(out)
+        ok = matches(out, design, want)
+        seen.append({"seed": seed, "windows": got[0], "doors": got[1], "painted_out": len(extra), "ok": ok})
+        print(f"{hid} seed {seed}: windows/doors {got} vs design {want}, {len(extra)} painted out, ok {ok}", flush=True)
+        if ok:
             out.save(os.path.join(OUT, hid, f"{hid}_photo.jpg"), quality=90)
             break
     else:
