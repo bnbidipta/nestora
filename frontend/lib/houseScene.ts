@@ -139,6 +139,7 @@ export function materials(look: Look | undefined, pal: Palette | undefined, nigh
       case 'pergola': return std('pergola', { color: wood, roughness: 0.7 });
       case 'tank': return std('tank', { color: '#2a2a2a', roughness: 0.6 });
       case 'garden': return std('garden', { color: '#5C8A46', roughness: 1 });
+      case 'lamp': return std('lamp', { color: '#F6D58E', emissive: '#F2B84B', emissiveIntensity: 0.8, roughness: 0.4 });
       case 'roof': return roofMat ? finished(`r_${look?.roof.material ?? ex?.roof_material}`, roofMat, 0.75) : std('roof', { color: look?.roof.tile ?? '#A0522D', roughness: 0.75, side: THREE.DoubleSide });
       case 'gable': return wallMat(true);
       case 'interior': return std('interior', { color: '#EEEAE2', roughness: 0.9 });
@@ -183,6 +184,7 @@ export function addHouse(scene: THREE.Scene, house: { boxes: Box[]; tris: Tri[] 
     mesh.position.copy(P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2));
     const tile = tileOf(m);
     if (tile) worldUV(g, mesh.position, tile);
+    mesh.userData.kind = b.kind;  // the street view's window mask finds the glass by it
     mesh.castShadow = shadows && b.kind !== 'glass';
     mesh.receiveShadow = true;
     scene.add(mesh);

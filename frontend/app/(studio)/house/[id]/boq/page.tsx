@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { useTwin } from '@/lib/useTwin';
 import BOQTable from '@/components/BOQTable';
+import Schedules from '@/components/Schedules';
 import TwinStatus from '@/components/ui/TwinStatus';
 import Disclaimer from '@/components/ui/Disclaimer';
 
@@ -27,6 +28,7 @@ export default function Page() {
       </div>
       <Disclaimer className="mb-6" />
       <BOQTable twin={twin} />
+      <Schedules twin={twin} />
     </div>
   );
 }

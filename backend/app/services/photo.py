@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -39,19 +39,79 @@ def words(x: Any) -> str:
     return x.replace("_", " ") if isinstance(x, str) else ""
 
 
-def prompt_for(look: Dict[str, Any]) -> str:
-    """The photo prompt from the design's style and exterior choices."""
+FLOOR_NAMES = ("ground floor", "first floor", "second floor", "third floor")
+
+
+def facade_counts(geo: Any) -> List[Dict[str, int]]:
+    """Windows and outside doors on the street face, floor by floor, from the design's geometry: the photo must show
+    exactly these (the image model likes to add windows)."""
+    if not geo:
+        return []
+    front = {w.id: w.floor for w in geo.walls if w.faces == "front"}
+    out: Dict[int, Dict[str, int]] = {}
+    for o in geo.openings:
+        if o.wall in front:
+            c = out.setdefault(front[o.wall], {"windows": 0, "doors": 0})
+            if o.kind == "window":
+                c["windows"] += 1
+            elif o.kind == "door" and None in o.connects:
+                c["doors"] += 1
+    return [{"floor": f, **out[f]} for f in sorted(out)]
+
+
+def counts_text(counts: List[Dict[str, int]]) -> str:
+    """'front wall: ground floor 1 window and 1 door; first floor 2 windows; no other windows or doors'"""
+    n = lambda k, w: f"{k} {w}{'' if k == 1 else 's'}"
+    parts = []
+    for c in counts:
+        bits = [n(c["windows"], "window")] if c["windows"] else []
+        bits += [n(c["doors"], "door")] if c["doors"] else []
+        parts.append(f"{FLOOR_NAMES[min(c['floor'], 3)]} {' and '.join(bits) or 'no windows or doors'}")
+    return ("exactly these on the front wall: " + "; ".join(parts) + "; no other windows or doors") if parts else ""
+
+
+def prompt_for(look: Dict[str, Any], counts: Optional[List[Dict[str, int]]] = None) -> str:
+    """The photo prompt from the design's style and exterior choices: everything the family chose that the image model
+    could get wrong is spelt out (roof shape, porch, entrance, windows, details, garden), so the photo shows their house."""
     ex = look.get("exterior") or {}
+    roof = look.get("roof") or {}
     walls = ex.get("wall") or []
     wall = f"{words(walls[0])} ground floor" if walls else "plastered walls"
     if len(walls) > 1 and walls[1] != walls[0]:
         wall += f", {words(walls[1])} upper floor"
-    roof = ("flat roof terrace with parapet" if ex.get("roof_material") in (None, "concrete_flat", "green_roof")
-            else f"{words(ex.get('roof_material'))} pitched roof")
-    return (f"DSLR photograph of a {words(look.get('style', 'contemporary'))} style house in India, {wall}, {roof}, "
-            f"{words(ex.get('window'))} windows with {words(ex.get('frame'))} frames, {words(ex.get('entrance'))}, "
-            f"{words(ex.get('boundary'))}, golden hour sunlight, mature trees and shrubs, landscaped front garden, potted plants, "
-            "blue sky with soft clouds, weathered realistic materials, photorealistic, sharp focus")
+    form = roof.get("form") or "flat"
+    if form == "flat":
+        roof_s = "flat roof terrace with parapet"
+    else:
+        low = (roof.get("pitch_deg") or 30) <= 18
+        roof_s = (f"{'low wide ' if low else ''}{'hipped' if form == 'hip' else 'gabled'} {words(roof.get('material') or ex.get('roof_material'))} roof"
+                  + (" with deep overhanging eaves" if (roof.get("eave_m") or 0) >= 1 else "")
+                  + (" and exposed timber rafter tails" if ex.get("eaves") == "exposed_rafters" else "")
+                  + (", dormer windows" if roof.get("dormers") else ""))
+    bits = [f"DSLR photograph of a {words(look.get('style', 'contemporary'))} style house in India", wall, roof_s,
+            f"{words(ex.get('window'))} windows with {words(ex.get('frame'))} frames"]
+    if (look.get("facade") or {}).get("symmetric"):
+        bits.append("symmetrical front facade with the main door in the centre")
+    if ex.get("front_bay") == "projecting_centre":
+        bits.append("a central entrance bay that steps forward and rises above the side wings")
+    bits.append({"arched_portal": "deep arched entrance portal with stepped concentric stone arches and wide entrance steps"}.get(ex.get("entrance"), words(ex.get("entrance"))))
+    if ex.get("porch") == "wrap_around":
+        bits.append("wrap-around verandah with columns along the front and side")
+    if ex.get("trim") not in (None, "none"):
+        bits.append(words(ex.get("trim")))
+    if ex.get("lighting") == "wall_lights":
+        bits.append("brass wall lanterns beside the windows and door")
+    bits.append(words(ex.get("boundary")))
+    bits.append({"palms_lawn": "tall palm trees, manicured lawn, paved front path and planters",
+                 "tropical": "dense tropical garden with ferns, palms and flowering shrubs",
+                 "minimal": "gravel forecourt with a few sculptural plants"}.get(ex.get("landscape"), "mature trees and shrubs, landscaped front garden, potted plants"))
+    if ex.get("photo_time") == "dusk":
+        bits += ["at dusk, deep blue evening sky", "warm interior lights glowing through the windows", "exterior lights on"]
+    else:
+        bits += ["golden hour sunlight", "blue sky with soft clouds"]
+    bits.append(counts_text(counts or []))
+    bits += ["weathered realistic materials", "photorealistic, sharp focus"]
+    return ", ".join(b for b in bits if b)
 
 
 def _store() -> Optional[httpx.Client]:
@@ -90,7 +150,7 @@ def repaint(guide_png: bytes, prompt: str) -> Optional[bytes]:
     return None
 
 
-def make_photo(house_id: str, key: str, guide_png: bytes, depth_png: Optional[bytes] = None) -> None:
+def make_photo(house_id: str, key: str, guide_png: bytes, depth_png: Optional[bytes] = None, windows_png: Optional[bytes] = None) -> None:
     """Background job: repaint, store, and record on the house if it is still the same design (same render key)."""
     from backend.app.services.repository import HouseTwinRepository
     twin = HouseTwinRepository.get(house_id)
@@ -103,11 +163,15 @@ def make_photo(house_id: str, key: str, guide_png: bytes, depth_png: Optional[by
         dep = upload(f"{house_id}/{key}_depth.png", depth_png, "image/png")
         if dep:
             _set(house_id, key, {"depth": dep})
+    if windows_png:  # where the design's windows are, for the batch renderer's window check
+        wu = upload(f"{house_id}/{key}_windows.png", windows_png, "image/png")
+        if wu:
+            _set(house_id, key, {"windows": wu})
     if not GPU_SLOTS.acquire(blocking=False):
         _set(house_id, key, {"status": "queued", "key": key, "fallback": True})
         return
     try:
-        photo = repaint(guide_png, prompt_for(twin.metadata.get("look") or {}))
+        photo = repaint(guide_png, prompt_for(twin.metadata.get("look") or {}, facade_counts(twin.geometry)))
     finally:
         GPU_SLOTS.release()
     if photo is None:

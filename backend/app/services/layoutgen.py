@@ -17,7 +17,8 @@ from backend.app.services.critic import _ln, encoder
 
 DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "learned")
 ALIAS = {"bedroom_elder": "bedroom", "bedroom_guest": "bedroom", "help": "bedroom", "lounge": "living", "laundry": "utility",
-         "help_room": "bedroom"}
+         "help_room": "bedroom", "dress": "utility", "pantry": "utility", "mud": "utility", "kitchen_work": "kitchen",
+         "gym": "bedroom", "deck": "balcony"}  # new types borrow the learned prior of the nearest type
 PIN = {"living": [0.0, 0.0, 0.5, 0.4], "porch": [0.5, 0.0, 0.5, 0.25]}  # road side = y 0
 
 

@@ -248,7 +248,7 @@ def test_photo_takes_an_exact_depth_map_of_the_same_size(monkeypatch):
         return "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
                                                          + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")).decode()
     seen = []
-    monkeypatch.setattr(photo, "make_photo", lambda hid, key, guide, depth=None: seen.append(depth))
+    monkeypatch.setattr(photo, "make_photo", lambda hid, key, guide, depth=None, windows=None: seen.append(depth))
     hid, auth = _new()
     client.post(f"/api/v1/house/{hid}/brief", json=BRIEF, headers=auth)
     opts = client.post(f"/api/v1/house/{hid}/options", headers=auth).json()["options"]

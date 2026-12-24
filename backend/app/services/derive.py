@@ -82,8 +82,8 @@ def build_floors(brief: Brief, cand: Dict[str, Any], geo=None) -> List[Floor]:
                 has_attached_bath=rm["type"] in ("bedroom_master", "bedroom_elder"),
                 exterior=rm["exterior"], compass=generator.compass(rm, env, brief.facing), opens_to=rm.get("opens_to"),
             ))
-        h = pack.FLOOR_HEIGHT_M / FT
-        floors.append(Floor(floor_no=f, floor_height_ft=round(h, 2), clear_height_ft=round(2.75 / FT, 2),
+        h = pack.floor_h(cand["rules"]) / FT
+        floors.append(Floor(floor_no=f, floor_height_ft=round(h, 2), clear_height_ft=round(h - 0.25 / FT, 2),
                             area_sqft=round(sum(x.area_sqft for x in rooms), 1), rooms=rooms))
     return floors
 
@@ -147,7 +147,8 @@ def twin_soil(brief: Brief) -> str:
 
 def build_mep(twin: HouseTwin, brief: Brief) -> MEP:
     pts = {"lift": 2, "bedroom": 8, "bedroom_master": 10, "bedroom_elder": 9, "living": 12, "lounge": 8, "kitchen": 10, "toilet": 4,
-           "study": 8, "dining": 5, "help": 4, "laundry": 4, "store": 1, "puja": 2, "passage": 2, "stair": 3, "balcony": 2, "porch": 3, "entrance": 2}
+           "study": 8, "dining": 5, "help": 4, "laundry": 4, "store": 1, "puja": 2, "passage": 2, "stair": 3, "balcony": 2, "porch": 3, "entrance": 2,
+           "dress": 3, "mud": 3, "pantry": 2, "kitchen_work": 8, "gym": 6, "deck": 3, "courtyard": 2}
     rooms = [x for f in twin.floors for x in f.rooms]
     acs = []
     if brief.tier != "economy":
@@ -165,6 +166,16 @@ def _rate(node: Dict[str, Any], k: str) -> float:
     return float(node[k])
 
 
+def cand_height_factor(cand: Dict[str, Any]) -> float:
+    """Floor height over the 3.0 m the thumb rules assume."""
+    return pack.floor_h(cand.get("rules") or {}) / pack.FLOOR_HEIGHT_M
+
+
+def openings_factor(cand: Dict[str, Any]) -> float:
+    """Door and window cost over the standard 2.1 m head: a taller opening needs more frame, shutter and glass."""
+    return (cand.get("rules") or {}).get("door_h_m", 2.1) / 2.1
+
+
 def build_boq(twin: HouseTwin, brief: Brief, cand: Dict[str, Any]) -> Dict[str, Any]:
     """Quantities from thumb rules; costs as low/expected/high for each finish tier. Rates exclude GST."""
     rp = pack.rates(brief.city)
@@ -173,8 +184,14 @@ def build_boq(twin: HouseTwin, brief: Brief, cand: Dict[str, Any]) -> Dict[str, 
     qty = {"cement_bags": sqft * c["cement_bags"], "steel_kg": sqft * c["steel_kg"],
            "sand_tons": sqft * c["sand_cft"] * 0.0283 * 1.6, "aggregate_tons": sqft * c["aggregate_cft"] * 0.0283 * 1.5,
            "bricks": sqft * c["bricks"]}
+    # thumb rules are for 3.0 m floors: walls scale with the floor height, the frame about a third (columns), openings
+    # with their height (a tall-openings design is 3.66 m floor to floor with 2.74 m doors)
+    hk = cand_height_factor(cand)
+    qty["bricks"] *= hk
+    for q in ("cement_bags", "steel_kg", "sand_tons", "aggregate_tons"):
+        qty[q] *= 0.7 + 0.3 * hk
     m, lab, mep = rp["materials"], rp["labour"], rp["mep_per_sqft"]
-    wall_sqft = 2.5 * sqft  # both faces of walls, rough
+    wall_sqft = 2.5 * sqft * hk  # both faces of walls, rough
     found = twin.structure.foundation
     fp_m2 = cand["envelope"]["area_m2"]
     plinth_m = 0.9 if brief.flood_prone else 0.45
@@ -188,10 +205,10 @@ def build_boq(twin: HouseTwin, brief: Brief, cand: Dict[str, Any]) -> Dict[str, 
             structure = (qty["cement_bags"] * _rate(m["cement_opc53_bag_50kg"], k) + qty["steel_kg"] * _rate(m["steel_fe500d_kg"], k)
                          + qty["sand_tons"] * _rate(m["m_sand_ton"], k) + qty["aggregate_tons"] * _rate(m["aggregate_20mm_ton"], k)
                          + sqft * _rate(lab["rcc_frame_per_sqft_builtup"], k))
-            masonry = qty["bricks"] * _rate(m["red_brick_each"], k) + 1.2 * sqft * _rate(lab["masonry_per_sqft"], k) + wall_sqft * _rate(lab["plaster_per_sqft"], k)
+            masonry = qty["bricks"] * _rate(m["red_brick_each"], k) + 1.2 * sqft * hk * _rate(lab["masonry_per_sqft"], k) + wall_sqft * _rate(lab["plaster_per_sqft"], k)
             foundation = found_m3 * (_rate(m["rmc_m25_m3"], k) + 80 * _rate(m["steel_fe500d_kg"], k))
             foundation += fp_m2 * plinth_m * 0.5 * _rate(m["rmc_m25_m3"], k)  # plinth fill + PCC, rough
-            finishing = 0.8 * sqft * _rate(fin["flooring"], k) + wall_sqft * _rate(fin["paint"], k) + sqft * _rate(fin["doors_windows_lumpsum_per_sqft"], k)
+            finishing = 0.8 * sqft * _rate(fin["flooring"], k) + wall_sqft * _rate(fin["paint"], k) + sqft * _rate(fin["doors_windows_lumpsum_per_sqft"], k) * openings_factor(cand)
             services = sqft * (_rate(mep["electrical"], k) + _rate(mep["plumbing"], k))
             sub = foundation + structure + masonry + finishing + services
             rng[k] = {"foundation": foundation, "structure": structure, "masonry_plaster": masonry, "finishing": finishing,
@@ -208,7 +225,7 @@ def emi(principal: float, annual_rate_pct: float = 8.5, years: int = 20) -> floa
 
 
 def _max_floors(r) -> int:
-    return max(1, int(r["max_height_m"] // pack.FLOOR_HEIGHT_M))
+    return max(1, int(r["max_height_m"] // pack.floor_h(r)))
 
 
 def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = True) -> List[Dict[str, Any]]:
@@ -225,12 +242,20 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
     twin.family.faith = ",".join(f"{k}:{v}" for k, v in brief.traditions.items())
     twin.budget.total_budget_inr = brief.budget_inr
     geo = geometry.build(brief, cand, revision=twin.metadata.get("design_revision", 0))
+    from backend.app.services import look  # look reads the style catalogue from this module
+    st = style_for(brief, cand)
+    if look.exterior(st, brief.exterior)["facade_layout"] == "symmetric":
+        geometry.symmetric_front(geo)
+    geometry.align_windows(geo)  # upper windows over the ones below
     twin.floors = build_floors(brief, cand, geo)
     twin.structure = build_structure(brief, cand)
     geometry.avoid_columns(geo, [(c.x * FT, c.y * FT, max(c.size_mm, c.size_y_mm or c.size_mm) / 2000) for c in twin.structure.columns])
     if (twin.metadata.get("chosen_candidate") or {}).get("id") != cand.get("id"):
         twin.structural_design = {}  # the frame designed for another layout says nothing about this one
     twin.geometry = geo
+    from backend.app.services import schedules  # door/window schedule and area statement, as on an architect's set
+    twin.metadata["schedules"] = {"openings": schedules.schedule(geo),
+                                  "areas": schedules.area_statement(geo, brief.plot_width_ft * FT, brief.plot_depth_ft * FT)}
     twin.mep = build_mep(twin, brief)
     boq = build_boq(twin, brief, cand)
     exp = boq["tiers"][brief.tier]["expected"]
@@ -239,8 +264,6 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
                    aggregate_tons=q["aggregate_tons"], bricks_count=round(q["bricks"]),
                    cost_breakdown={k: float(v) for k, v in exp.items() if k != "total"},
                    total_cost_inr=float(exp["total"]), monthly_emi_inr=round(emi(0.8 * exp["total"])))
-    st = style_for(brief, cand)
-    from backend.app.services import look  # look reads the style catalogue from this module
     twin.metadata["look"] = look.build(brief, cand, st)
     twin.style = StyleInfo(primary_style=st["id"], secondary_style=next((x for x in brief.styles if x != st["id"]), st["compatible"][0]),
                            mix_pct="70/30", taste_vector=twin.style.taste_vector)

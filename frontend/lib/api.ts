@@ -93,6 +93,9 @@ export type Strictness = 'off' | 'soft' | 'strict';
 export interface Brief {
   build_type: 'new_plot' | 'renovation' | 'flat_interior';
   city: string;
+  plot_kind: 'urban' | 'farmhouse';
+  parking_place: 'covered' | 'open_drive';
+  state: string;
   plot_width_ft: number;
   plot_depth_ft: number;
   road_width_m: number;
@@ -131,6 +134,8 @@ export interface Brief {
   laundry: boolean;
   store_room: boolean;
   master_dressing: boolean;
+  dressing_all: boolean; mud_room: boolean; pantry: boolean; working_kitchen: boolean; gym: boolean; deck: boolean;
+  courtyard: boolean; double_height_living: boolean; sunken_living: boolean; tall_openings: boolean;
   room_sizes?: Record<string, number>; // m2 per room type; at least this big
   compact?: boolean; // set by the server when standard sizes don't fit
   terrace_garden: boolean;
@@ -287,8 +292,8 @@ export const setExterior = (houseId: string, body: { choices?: Record<string, un
 export const savePreview = (houseId: string, image: string) =>
   call<{ preview: string | null }>(`/api/v1/house/${houseId}/preview`, { method: 'POST', body: JSON.stringify({ image }) }, houseId);
 
-export const requestPhoto = (houseId: string, image: string, depth?: string) =>
-  call<{ render: Record<string, unknown> }>(`/api/v1/house/${houseId}/photo`, { method: 'POST', body: JSON.stringify({ image, depth }) }, houseId);
+export const requestPhoto = (houseId: string, image: string, depth?: string, windows?: string) =>
+  call<{ render: Record<string, unknown> }>(`/api/v1/house/${houseId}/photo`, { method: 'POST', body: JSON.stringify({ image, depth, windows }) }, houseId);
 
 export const dxfUrl = (houseId: string) => `${API_BASE}/api/v1/house/${houseId}/export/dxf`;
 

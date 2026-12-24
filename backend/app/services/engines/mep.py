@@ -24,8 +24,10 @@ FT = 0.3048
 
 P = Tuple[float, float]
 WET = ("toilet", "kitchen", "laundry", "utility")
-FAN_ROOMS = ("living", "lounge", "dining", "bedroom", "bedroom_master", "bedroom_elder", "study", "help")
-AC_ROOMS = ("bedroom", "bedroom_master", "bedroom_elder", "living")
+FAN_ROOMS = ("living", "lounge", "dining", "bedroom", "bedroom_master", "bedroom_elder", "study", "help", "gym")
+AC_ROOMS = ("bedroom", "bedroom_master", "bedroom_elder", "living", "lounge", "gym")
+EXHAUST_ROOMS = ("toilet", "kitchen", "kitchen_work", "laundry", "utility")  # an architect's legend: 1 light + 1 exhaust fan
+BIG_ROOM_SQFT = 250  # above this: 2 lights + 2 fans (the legend's "living & lobby")
 IN = 0.6  # services run this far inside the walls (ft)
 
 # height above the floor (ft) of each fixture and run, from the pack's services.heights_ft (common Indian practice,
@@ -37,7 +39,7 @@ TAP_Z = {"shower": 3.5, "sink": 3.4, "RO": 4.0, "washing machine": 3.0}
 Z_WATER, Z_DRAIN, Z_SOCKET_RUN = _H["water_run"], _H["drain_run"], _H["socket"]  # water in the wall; drains in the sunk floor
 CEILING_GAP = _H["ceiling_gap"]  # wiring runs this far below the floor above (slab / false-ceiling zone)
 # load per point (W) for circuit grouping; kitchen 16 A sockets are separate power circuits
-LOAD_W = {"light": 60, "fan": 60, "socket": 100}
+LOAD_W = {"light": 60, "fan": 60, "socket": 100, "exhaust": 40}
 LPCD = 150  # NBC 2016 Part 9: 150-200 l/head/day for houses (135 allowed for MIG/LIG/EWS)
 TANKS = (500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000)
 
@@ -122,7 +124,7 @@ def _circuits(floors: Dict[int, Any], svc: Dict[str, Any]) -> List[Dict[str, Any
         cur, load = [], 0
         for x in fl["fixtures"]:
             k = x["kind"]
-            if k in ("light", "fan") or (k == "socket" and not x.get("power")):
+            if k in ("light", "fan", "exhaust") or (k == "socket" and not x.get("power")):
                 w = LOAD_W[k]
                 if len(cur) >= svc["lighting_circuit_points"] or load + w > svc["lighting_circuit_w"]:
                     add("lighting", cur, load, 1.5, 10)
@@ -205,7 +207,7 @@ def _fixtures(twin: HouseTwin, r: Room) -> List[Dict[str, Any]]:
         add("tap", _wall_point(r, "rear", 0.3), "washing machine")
         add("floor_trap", (cx, cy))
     # electrical, every room except open/parking areas
-    if t not in ("passage", "porch", "balcony"):
+    if t not in ("passage", "porch", "balcony", "deck", "courtyard", "void"):
         ds = _door_side(twin, r)
         sw = _wall_point(r, ds, 0.15)
         if t == "toilet":  # outside the bathroom door (IS 732 bathroom zones): just past the door wall
@@ -213,21 +215,45 @@ def _fixtures(twin: HouseTwin, r: Room) -> List[Dict[str, Any]]:
             dx, dy = {"front": (0, -k), "rear": (0, k), "left": (-k, 0), "right": (k, 0)}[ds]
             sw = (sw[0] + dx, sw[1] + dy)
         add("switchboard", sw)
+        big = r.length_ft * r.width_ft > BIG_ROOM_SQFT and t in FAN_ROOMS
+        pts = [(cx - r.length_ft / 4, cy), (cx + r.length_ft / 4, cy)] if big else [(cx, cy)]
         if r.length_ft * r.width_ft > 25:
-            add("light", (cx, cy))
+            for p in pts:
+                add("light", p)
         if t in FAN_ROOMS:
-            add("fan", (cx + min(1.5, r.length_ft / 5), cy))
-        sockets = 0 if t == "toilet" else 1 if t in ("stair", "lift", "store", "puja", "entrance") else 4 if t == "kitchen" else 2 if r.length_ft * r.width_ft < 100 else 3
+            for p in pts:
+                add("fan", (p[0] + min(1.5, r.length_ft / 8), p[1]))
+        if t in EXHAUST_ROOMS:
+            add("exhaust", _wall_point(r, "rear", 0.8))
+        sockets = (0 if t == "toilet" else 1 if t in ("stair", "lift", "store", "puja", "entrance", "dress", "pantry", "mud") else
+                   4 if t in ("kitchen", "kitchen_work") else 2 if r.length_ft * r.width_ft < 100 else 3)
         for i in range(sockets if t not in ("stair", "lift") else 0):
             side = ["left", "right", "rear", "front"][i % 4]
             add("socket", _wall_point(r, side, 0.5))
-            if t == "kitchen":  # above the counter, 16 A
+            if t in ("kitchen", "kitchen_work"):  # above the counter, 16 A
                 out[-1].update(z_ft=_H["kitchen_socket"], power=True)
         if t in AC_ROOMS:
             add("ac", _wall_point(r, "rear", 0.5))
-    elif t in ("passage", "balcony", "porch"):
+    elif t in ("passage", "balcony", "porch", "deck"):
         add("light", (cx, cy))
     return out
+
+
+POINT_NAME = {"light": "Light point", "fan": "Fan point", "exhaust": "Exhaust fan", "socket": "Socket (6 A)", "socket_16": "Power socket (16 A)",
+              "ac": "AC point (15 A)", "switchboard": "Switchboard", "geyser": "Geyser point (16 A)", "tap": "Water point",
+              "wc": "WC", "basin": "Wash basin", "sink": "Sink", "floor_trap": "Floor drain"}
+
+
+def points_schedule(floors: Dict[Any, Any]) -> Dict[str, Any]:
+    """Electrical and plumbing points per room and in total, as on an architect's legend sheet."""
+    from collections import Counter
+    rooms: Dict[str, Counter] = {}
+    for fl in floors.values():
+        for x in fl["fixtures"]:
+            k = "socket_16" if x["kind"] == "socket" and x.get("power") else x["kind"]
+            rooms.setdefault(x["room"], Counter())[k] += 1
+    total = sum(rooms.values(), Counter())
+    return {"names": POINT_NAME, "rooms": {r: dict(c) for r, c in rooms.items()}, "total": dict(total)}
 
 
 def analyse(twin: HouseTwin) -> Dict[str, Any]:
@@ -367,7 +393,7 @@ def analyse(twin: HouseTwin) -> Dict[str, Any]:
     load_kw = round(twin.mep.electrical_points * 0.06 + ac_kw + 2.0, 1)  # points + AC + pump/geyser allowance
     return {"stacks": [_r(s) for s in stacks], "overhead_tank": _r(oht), "distribution_board": _r(db), "sump": _r(sump), "meter": _r(meter),
             "inspection_chambers": [_r(c) for c in ics], "sewer": sewer, "sewer_runs": sewer_runs, "underground": underground, "pump_line": [_r(sump), _r((oht[0], sump[1])), _r(oht)],
-            "floors": floors, "connected_load_kw": load_kw,
+            "floors": floors, "connected_load_kw": load_kw, "points": points_schedule(floors),
             "circuits": circuits, "main_mcb_a": 32 if load_kw <= 7 else 40 if load_kw <= 9 else 63, "rccb_ma": svc["rccb_ma"], "earth_pits": svc["earth_pits"],
             "vents": [{"at": _r(s), "top_ft": round(roof_ft + 5.0, 1)} for s in stacks],
             "gully_traps": [_r(g) for g in gullies], "downpipes": downpipes,

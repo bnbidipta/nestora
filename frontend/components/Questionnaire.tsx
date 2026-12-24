@@ -14,10 +14,11 @@ import { getConsent, track } from '@/lib/analytics';
 import PlotSize from '@/components/PlotSize';
 
 const DEFAULT: Brief = {
-  build_type: 'new_plot', city: 'mumbai', plot_width_ft: 30, plot_depth_ft: 40, road_width_m: 9, facing: 'E', corner_plot: false,
+  build_type: 'new_plot', city: 'mumbai', plot_kind: 'urban', state: '', parking_place: 'covered', plot_width_ft: 30, plot_depth_ft: 40, road_width_m: 9, facing: 'E', corner_plot: false,
   soil: 'black_cotton', floors_wanted: 2, parking: 'two_wheeler', cars: 0, two_wheelers: 1, flood_prone: false, future_extra_floor: false, lift: 'none', low_maintenance: false, budget_inr: 4000000, tier: 'standard', adults: 2, elders: 0, couples: 1, singles: 0, elder_couples: 0, elder_singles: 0, bedrooms: null,
   elder_mobility_issue: false, kids: 0, pets: false, wfh_people: 0, joint_family: false, rental_floor: false, puja: 'nook',
   kitchen: 'closed', bedroom_privacy: 'private', guest_room: false, help_room: false, laundry: false, store_room: false, master_dressing: false,
+  dressing_all: false, mud_room: false, pantry: false, working_kitchen: false, gym: false, deck: false, courtyard: false, double_height_living: false, sunken_living: false, tall_openings: false,
   terrace_garden: false, traditions: { vaastu: 'soft' }, styles: [], styles_locked: false, free_text: '',
 };
 
@@ -100,14 +101,15 @@ export default function Questionnaire() {
   // ponytail: a 2-floor house with elders defaults to a lift once; the user can still turn it off.
   const hasElders = elderCount > 0;
   useEffect(() => { if (hasElders && b.floors_wanted === 2) setB((x) => (x.lift === 'none' ? { ...x, lift: 'lift' } : x)); }, [hasElders, b.floors_wanted]);
-  const sizeOk = b.plot_width_ft >= 15 && b.plot_depth_ft >= 15 && b.plot_width_ft <= 200 && b.plot_depth_ft <= 300;
+  const farm = b.plot_kind === 'farmhouse', maxW = farm ? 600 : 200, maxD = farm ? 600 : 300;
+  const sizeOk = b.plot_width_ft >= 15 && b.plot_depth_ft >= 15 && b.plot_width_ft <= maxW && b.plot_depth_ft <= maxD;
   // can the smallest home fit at all after the required setbacks? checked as the plot is typed
   const [fit, setFit] = useState<{ ok: boolean; reason: string } | null>(null);
   useEffect(() => {
     if (!sizeOk) return setFit(null);
-    const t = setTimeout(() => plotCheck(b.plot_width_ft, b.plot_depth_ft, b.road_width_m).then(setFit).catch(() => setFit(null)), 400);
+    const t = setTimeout(() => (farm ? Promise.resolve(null) : plotCheck(b.plot_width_ft, b.plot_depth_ft, b.road_width_m)).then(setFit).catch(() => setFit(null)), 400);
     return () => clearTimeout(t);
-  }, [sizeOk, b.plot_width_ft, b.plot_depth_ft, b.road_width_m]);
+  }, [sizeOk, farm, b.plot_width_ft, b.plot_depth_ft, b.road_width_m]);
   const plotOk = sizeOk && fit?.ok !== false;
   const outsidePilot = b.build_type !== 'new_plot' || b.city !== 'mumbai';
   const groups = useMemo(() => [POPULAR, ...Array.from(new Set(styles.map((s) => s.group)))], [styles]);
@@ -235,11 +237,18 @@ export default function Questionnaire() {
                 { value: 'renovation', label: 'Renovate a house (coming soon)' },
                 { value: 'flat_interior', label: 'Flat interiors (coming soon)' },
               ]} />
-              <Select label={tl('city', 'City')} value={b.city} onChange={(v) => set('city', v)}
+              <Select label={tl('plot_kind', 'Kind of plot')} value={b.plot_kind} onChange={(v) => { setB((x) => ({ ...x, plot_kind: v as Brief['plot_kind'], parking_place: v === 'farmhouse' ? 'open_drive' : 'covered' })); setTouched((t) => new Set(t).add('plot_kind')); }}
+                info="A farmhouse uses your state's farmhouse rules (setbacks, ground coverage, height); where we don't have them yet, a generic set marked for checking."
+                options={[{ value: 'urban', label: 'Town or city plot' }, { value: 'farmhouse', label: 'Farmhouse / rural land' }]} />
+              {farm && (
+                <Select label={tl('state', 'State')} value={b.state} onChange={(v) => set('state', v)}
+                  options={[{ value: '', label: 'Choose a state' }, { value: 'haryana', label: 'Haryana' }, { value: 'maharashtra', label: 'Maharashtra' }, { value: 'punjab', label: 'Punjab' }, { value: 'other', label: 'Another state (generic rules, to check)' }]} />
+              )}
+              {!farm && <Select label={tl('city', 'City')} value={b.city} onChange={(v) => set('city', v)}
                 options={[{ value: 'mumbai', label: 'Mumbai' }, { value: 'pune', label: 'Pune (coming soon)' }, { value: 'bengaluru', label: 'Bengaluru (coming soon)' },
-                  { value: 'delhi', label: 'Delhi NCR (coming soon)' }, { value: 'other', label: 'Somewhere else (coming soon)' }]} />
+                  { value: 'delhi', label: 'Delhi NCR (coming soon)' }, { value: 'other', label: 'Somewhere else (coming soon)' }]} />}
               <PlotSize widthFt={b.plot_width_ft} lengthFt={b.plot_depth_ft} onChange={(w, l) => setB((x) => ({ ...x, plot_width_ft: w, plot_depth_ft: l }))} />
-              {!sizeOk && <p role="alert" className="text-sm text-red-700 sm:col-span-2">The plot must be 15–200 ft (5–60 m) wide and 15–300 ft (5–90 m) long.</p>}
+              {!sizeOk && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{farm ? 'The land must be 15–600 ft (5–180 m) on each side.' : 'The plot must be 15–200 ft (5–60 m) wide and 15–300 ft (5–90 m) long.'}</p>}
               {sizeOk && fit && !fit.ok && <p role="alert" className="text-sm text-red-700 sm:col-span-2">This plot is too small for a home, even a compact one-storey one. {fit.reason}</p>}
               <Select label={tl('facing', 'Which side of the plot is the road on?')} value={roadDir}
                 onChange={(v) => { setRoadDir(v); set('facing', SNAP[v]); }}
@@ -298,6 +307,11 @@ export default function Questionnaire() {
                 setB((x) => ({ ...x, cars: v, parking: parkingOf(v, x.two_wheelers) }));
                 setTouched((t) => new Set(t).add('cars').add('parking'));
               }} />
+              {b.cars >= 1 && (
+                <Select label={tl('parking_place', 'Where the cars park')} value={b.parking_place} onChange={(v) => set('parking_place', v as Brief['parking_place'])}
+                  info="Covered: a car porch built into the house. Open drive: cars stand on a paved drive in the front yard, which needs a deep front setback (farmhouses)."
+                  options={[{ value: 'covered', label: 'Covered car porch in the house' }, { value: 'open_drive', label: 'Open drive in the front yard' }]} />
+              )}
               {b.cars >= 2 && (
                 <Toggle label="Each car must be able to leave on its own" checked={b.independent_cars ?? true} onChange={(v) => set('independent_cars', v)}
                   info="On: cars park side by side. Off: one may park behind the other (tandem), which needs less width." />
@@ -315,6 +329,16 @@ export default function Questionnaire() {
               <Toggle label={tl('laundry', 'Wash / utility area')} checked={b.laundry} onChange={(v) => set('laundry', v)} />
               <Toggle label={tl('store_room', 'Store room')} checked={b.store_room} onChange={(v) => set('store_room', v)} />
               <Toggle label={tl('master_dressing', 'Dressing area in master bedroom')} checked={b.master_dressing} onChange={(v) => set('master_dressing', v)} />
+              <Toggle label={tl('dressing_all', 'Dressing room with every bedroom')} checked={b.dressing_all} onChange={(v) => set('dressing_all', v)} />
+              <Toggle label={tl('working_kitchen', 'Show kitchen + working kitchen')} info="Cook, wash and store in a working kitchen behind; the show kitchen stays clean for guests." checked={b.working_kitchen} onChange={(v) => set('working_kitchen', v)} />
+              <Toggle label={tl('pantry', 'Pantry off the kitchen')} checked={b.pantry} onChange={(v) => set('pantry', v)} />
+              <Toggle label={tl('mud_room', 'Mud room (side entrance)')} info="Shoes, coats and deliveries come in by the kitchen, not through the living room." checked={b.mud_room} onChange={(v) => set('mud_room', v)} />
+              <Toggle label={tl('gym', 'Home gym')} checked={b.gym} onChange={(v) => set('gym', v)} />
+              <Toggle label={tl('deck', 'Rear deck / outdoor kitchen')} checked={b.deck} onChange={(v) => set('deck', v)} />
+              <Toggle label={tl('courtyard', 'Courtyard open to the sky')} info="On a narrow plot this becomes a skylit double-height space instead." checked={b.courtyard} onChange={(v) => set('courtyard', v)} />
+              <Toggle label={tl('double_height_living', 'Double-height living room')} checked={b.double_height_living} onChange={(v) => set('double_height_living', v)} />
+              <Toggle label={tl('sunken_living', 'Sunken living room')} info={b.elder_mobility_issue ? 'Not with someone who finds steps hard: the living room stays level.' : 'Three steps down from the hall.'} checked={b.sunken_living} onChange={(v) => set('sunken_living', v)} />
+              <Toggle label={tl('tall_openings', 'Tall ceilings, 9 ft doors and windows')} info="12 ft floor to floor, as in premium villas. Costs more, and fewer floors fit under the height limit." checked={b.tall_openings} onChange={(v) => set('tall_openings', v)} />
               <Toggle label={tl('terrace_garden', 'Terrace garden on top')} checked={b.terrace_garden} onChange={(v) => set('terrace_garden', v)} />
               <Toggle label={tl('rental_floor', 'Top floor as a rental unit')} info="Separate kitchen and entry." checked={b.rental_floor} onChange={(v) => set('rental_floor', v)} />
               {(() => {
@@ -329,6 +353,14 @@ export default function Questionnaire() {
                   ['room.puja', 'Puja space', b.puja !== 'none'],
                   ['room.help', 'Room for help', b.help_room],
                   ['room.store', 'Store room', b.store_room],
+                  ['room.dress', 'Dressing rooms', b.master_dressing || b.dressing_all],
+                  ['room.working_kitchen', 'Working kitchen', b.working_kitchen],
+                  ['room.pantry', 'Pantry', b.pantry],
+                  ['room.mud', 'Mud room', b.mud_room],
+                  ['room.gym', 'Gym', b.gym],
+                  ['room.deck', 'Deck', b.deck],
+                  ['space.courtyard', 'Courtyard', b.courtyard],
+                  ['space.double_height', 'Double-height living', b.double_height_living],
                 ];
                 const shown = asked.filter(([, , on]) => on);
                 return shown.length > 0 && (
@@ -489,6 +521,8 @@ const FIELD_LABEL: Record<string, string> = {
   joint_family: 'Joint family', rental_floor: 'Rental floor', puja: 'Puja', parking: 'Parking', floors_wanted: 'Floors', traditions: 'Cultural preferences', styles: 'Styles',
   plot_width_ft: 'Plot width (ft)', plot_depth_ft: 'Plot length (ft)', facing: 'Plot faces', corner_plot: 'Corner plot', lift: 'Lift',
   guest_room: 'Guest room', help_room: 'Help / servant room', master_dressing: 'Dressing room', store_room: 'Store room', laundry: 'Wash area',
+  dressing_all: 'Dressing rooms', mud_room: 'Mud room', pantry: 'Pantry', working_kitchen: 'Working kitchen', gym: 'Gym', deck: 'Deck',
+  courtyard: 'Courtyard', double_height_living: 'Double-height living', sunken_living: 'Sunken living', tall_openings: 'Tall ceilings',
 };
 
 function humanize(v: unknown): string {

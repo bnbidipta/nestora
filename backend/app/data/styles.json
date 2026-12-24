@@ -1434,14 +1434,14 @@
    "scope": "exterior",
    "exterior": {
     "wall": [
-     "textured_stucco"
+     "stone_cladding"
     ],
     "window": "arched",
     "frame": "natural_wood",
-    "entrance": "arched_porch",
+    "entrance": "arched_portal",
     "railing": "ms_bars",
     "roof_material": "clay_barrel",
-    "trim": "none",
+    "trim": "floor_band",
     "boundary": "low_wall_hedge"
    },
    "popularity": 0.32

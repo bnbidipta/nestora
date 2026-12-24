@@ -21,7 +21,8 @@ import urllib.request
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fetch_style_photos import OK_LICENCE, Q, clean  # noqa: E402
+from dataset_filters import licence  # noqa: E402
+from fetch_style_photos import Q, clean  # noqa: E402
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -63,14 +64,14 @@ def commons(q, offset):
         ii = (p.get("imageinfo") or [{}])[0]
         m = ii.get("extmetadata", {})
         lic = clean(m.get("LicenseShortName", {}).get("value"))
-        if ii.get("mime") not in ("image/jpeg", "image/png") or not OK_LICENCE.match(lic) or "nc" in lic.lower().split():
+        if ii.get("mime") not in ("image/jpeg", "image/png") or not licence(lic)["license_pass"]:
             continue
         desc = clean(m.get("ImageDescription", {}).get("value"))[:300]
         if SKIP.search(p.get("title", "")) or SKIP.search(desc) or ii.get("width", 0) < 640:
             continue
         yield {"src": "commons", "id": ii.get("sha1"), "url": ii.get("thumburl") or ii["url"], "page": ii.get("descriptionurl"),
                "title": p.get("title", ""), "desc": desc, "licence": lic, "author": clean(m.get("Artist", {}).get("value"))[:120] or "Unknown",
-               "query": q}
+               "query": q, "width": ii.get("width"), "height": ii.get("height")}
 
 
 def openverse(q, page):
@@ -81,7 +82,63 @@ def openverse(q, page):
         yield {"src": "openverse", "id": r["id"], "url": r.get("thumbnail") or r["url"], "page": r.get("foreign_landing_url"),
                "title": r.get("title") or "", "desc": " ".join(t.get("name", "") for t in (r.get("tags") or [])[:15]),
                "licence": f"CC {r.get('license', '').upper()} {r.get('license_version') or ''}".strip(), "author": (r.get("creator") or "Unknown")[:120],
-               "query": q}
+               "query": q, "width": r.get("width"), "height": r.get("height")}
+
+
+# Interior + material photos for the colour / material / interior-taste splits (image spec, modest first pass)
+INTERIOR = {"living": ["living room interior India", "Indian home living room", "living room interior", "drawing room interior"],
+            "bedroom": ["bedroom interior India", "bedroom interior", "Indian home bedroom"],
+            "kitchen": ["Indian kitchen interior", "modular kitchen", "kitchen interior"],
+            "bathroom": ["bathroom interior", "Indian bathroom", "bathroom tiles interior"],
+            "puja": ["puja room", "pooja room home", "home shrine India"],
+            "balcony": ["balcony plants India", "apartment balcony", "house balcony seating"]}
+MATERIAL = {"teak": ["teak wood texture", "teak furniture"], "marble": ["marble floor", "marble texture"],
+            "granite": ["granite countertop", "granite texture"], "kota_stone": ["Kota stone floor", "kota stone"],
+            "terracotta_tile": ["terracotta tile floor", "terracotta tiles"], "mangalore_tile": ["Mangalore tiles roof"],
+            "exposed_brick": ["exposed brick wall interior", "brick wall texture"], "laterite": ["laterite stone wall", "laterite house"],
+            "exposed_concrete": ["exposed concrete wall interior", "board formed concrete"], "lime_plaster": ["lime plaster wall"],
+            "epoxy": ["epoxy floor"], "terrazzo": ["terrazzo floor"], "bamboo": ["bamboo wall interior", "bamboo house"],
+            "cane": ["cane furniture", "rattan chair"]}
+PER_ROOM, PER_MATERIAL = 300, 150
+
+
+def by_group(a):
+    """Interior or material photos: each group (room or material) up to its cap, Openverse pages then Commons offsets."""
+    groups, cap = (INTERIOR, PER_ROOM) if a.kind == "interior" else (MATERIAL, PER_MATERIAL)
+    man = os.path.join(a.out, "manifest.jsonl")
+    seen, hashes, count = set(), [], {}
+    for line in open(man, encoding="utf-8") if os.path.exists(man) else []:
+        r = json.loads(line)
+        seen.add(r["id"]); hashes.append(r["dhash"])
+        if r.get("kind") == a.kind:
+            count[r["group"]] = count.get(r["group"], 0) + 1
+    with open(man, "a", encoding="utf-8") as out:
+        for g, queries in groups.items():
+            for q in queries:
+                pages = [("o", pg) for pg in range(1, 11)] + [("c", off) for off in range(0, 1000, 50)]
+                for src, pg in pages:
+                    if count.get(g, 0) >= cap:
+                        break
+                    items = list(openverse(q, pg) if src == "o" else commons(q, pg))
+                    if not items:
+                        continue
+                    for it in items:
+                        if it["id"] in seen or count.get(g, 0) >= cap:
+                            continue
+                        seen.add(it["id"])
+                        got = fetch_one(it, hashes)
+                        if not got:
+                            continue
+                        im, name, dh = got
+                        im.thumbnail((512, 512))
+                        im.save(os.path.join(a.out, "img", name), "JPEG", quality=85)
+                        it.update({"file": name, "dhash": dh, "kind": a.kind, "group": g})
+                        out.write(json.dumps(it, ensure_ascii=False) + "\n")
+                        out.flush()
+                        hashes.append(dh); count[g] = count.get(g, 0) + 1
+                    time.sleep(3)  # Openverse anonymous limit is 20 requests a minute
+            print(f"{a.kind} {g}: {count.get(g, 0)}", flush=True)
+    print("done", json.dumps(count))
 
 
 def dhash(im):
@@ -199,8 +256,11 @@ def main():
     ap.add_argument("--out", default=os.path.join(os.path.dirname(ROOT), "nestora-photos"))
     ap.add_argument("--regions", action="store_true", help="the older region sweep instead of the balanced per-style run")
     ap.add_argument("--styles", nargs="*", default=None, help="only these style ids (e.g. the thin Indian ones)")
+    ap.add_argument("--kind", choices=["house", "interior", "material"], default="house")
     a = ap.parse_args()
     os.makedirs(os.path.join(a.out, "img"), exist_ok=True)
+    if a.kind != "house":
+        return by_group(a)
     if not a.regions:
         return by_style(a)
     man = os.path.join(a.out, "manifest.jsonl")

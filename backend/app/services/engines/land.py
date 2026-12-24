@@ -10,7 +10,7 @@ from backend.app.services import pack
 
 
 def analyse(brief: Brief, plot_m2: float, height_m: float) -> Dict[str, Any]:
-    p = pack.load(brief.city)
+    p = pack.load(pack.pack_for(brief))
     risks: List[Dict[str, str]] = []
     if brief.soil == "coastal":
         risks.append({"level": "high", "title": "Coastal Regulation Zone (CRZ) check",

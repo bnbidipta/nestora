@@ -76,15 +76,17 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
   const decisions = (md.decisions ?? []) as Decision[];
   const trads = (md.traditions ?? {}) as Record<string, TraditionPack>;
   // Plan coordinates: plot origin top-left on screen, road at the bottom.
-  const brief = (md.brief ?? {}) as { two_wheelers?: number; terrace_garden?: boolean };
+  const brief = (md.brief ?? {}) as { two_wheelers?: number; terrace_garden?: boolean; parking?: string; cars?: number; parking_place?: string };
   const twoWheelers = Number(brief.two_wheelers ?? 0);
+  const CAR_W = 8.86, CAR_L = 16.4;  // ft, one bay (requirements.CAR_W/CAR_L)
+  const driveCars = brief.parking === 'car' && brief.parking_place === 'open_drive' && sbFront >= CAR_L + 3.3 ? Number(brief.cars ?? 0) : 0;
   const roofNo = brief.terrace_garden ? twin.floors.length : -1;
   const siteFloor = twin.floors[0]?.floor_no ?? 0;
   // Open ground around the house (setbacks), named: parking and front garden at the road, garden behind, open space at the sides.
   const front = { y: PD - sbFront, h: sbFront }, rearH = PD - sbFront - D;
-  const parkW = twoWheelers ? Math.min(W, 0.6 + twoWheelers * 3.6) : 0;
+  const parkW = twoWheelers || driveCars ? Math.min(W, 0.6 + twoWheelers * 3.6 + driveCars * CAR_W) : 0;
   const site = ([
-    parkW > 0 && sbFront > 1 ? { id: 'park', kind: 'parking', name: 'Two-wheeler parking', x: sbSide, y: front.y, w: parkW, h: front.h } : null,
+    parkW > 0 && sbFront > 1 ? { id: 'park', kind: 'parking', name: driveCars ? 'Open drive' : 'Two-wheeler parking', x: sbSide, y: front.y, w: parkW, h: front.h } : null,
     sbFront > 1 && W - parkW > 1 ? { id: 'fg', kind: 'garden', name: 'Front garden', x: sbSide + parkW, y: front.y, w: W - parkW, h: front.h } : null,
     rearH > 1 ? { id: 'rg', kind: 'garden', name: 'Back garden', x: 0, y: 0, w: PW, h: rearH } : null,
     sbSide > 0.5 ? { id: 'sl', kind: 'open', name: 'Open space', x: 0, y: rearH, w: sbSide, h: PD - rearH } : null,
@@ -183,6 +185,9 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
                   {fitLabel(z.name, z.w, z.h, 1.1, 0.6) !== null && (
                     <text x={z.x + z.w / 2} y={z.y + z.h / 2} textAnchor="middle" dominantBaseline="middle" fontSize={fitLabel(z.name, z.w, z.h, 1.1, 0.6)!} fill="#3F4F3A">{z.name}</text>
                   )}
+                  {z.kind === 'parking' && Array.from({ length: driveCars }, (_, k) => (
+                    <rect key={`c${k}`} x={z.x + 0.6 + twoWheelers * 3.6 + k * CAR_W} y={z.y + z.h - CAR_L - 0.4} width={CAR_W - 0.3} height={CAR_L} fill="none" stroke="#475569" strokeWidth={0.14} />
+                  ))}
                   {z.kind === 'parking' && Array.from({ length: twoWheelers }, (_, k) => (
                     <rect key={k} x={z.x + 0.6 + k * 3.6} y={z.y + 0.4} width={3.0} height={Math.max(0.5, z.h - 0.8)} fill="none" stroke="#64748B" strokeWidth={0.12} strokeDasharray="0.4 0.3" />
                   ))}
