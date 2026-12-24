@@ -477,7 +477,7 @@ def built_up_m2(layout: Dict[str, Any]) -> float:
 # ---------------------------------------------------------------------------------------------
 def strategies(brief: Brief, r: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Parking/floor strategies to try, closest to the brief first."""
-    max_floors = max(1, int(r["max_height_m"] // pack.floor_h(r)))
+    max_floors = max(1, min(int(r["max_height_m"] // pack.floor_h(r)), r.get("max_floors", 99)))
     want = min(brief.floors_wanted, max_floors)
     out = [{"floors": want, "parking": brief.parking, "stilt": False}]
     if brief.parking == "car":

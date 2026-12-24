@@ -141,3 +141,12 @@ def test_open_drive_parks_cars_in_a_deep_front_setback():
     shallow = requirements.open_drive(b, {"rules": {"setback_front_m": 3.0}})
     assert deep["cars"] >= 2 and not deep["blocked"]
     assert shallow["cars"] == 0 and "front setback" in shallow["blocked"][0]
+
+
+def test_state_farmhouse_packs_follow_the_notified_rules():
+    from backend.app.services import pack
+    pb = pack.for_brief(Brief(plot_width_ft=330, plot_depth_ft=330, plot_kind="farmhouse", state="punjab"))
+    assert pb["setback_front_m"] == 15 and pb["max_floors"] == 2 and pb["fsi_max"] == 0.05  # PUDA Building Rules 2021
+    mh = pack.for_brief(Brief(plot_width_ft=600, plot_depth_ft=600, plot_kind="farmhouse", state="Maharashtra"))
+    assert mh["coverage_max_m2"] == 400 and round(mh["fsi_max"] * 600 * 600 * pack.FT * pack.FT) == 400  # UDCPR 4.11(ix)
+    assert "generic" in pack.for_brief(Brief(plot_width_ft=200, plot_depth_ft=200, plot_kind="farmhouse", state="karnataka"))["city"]

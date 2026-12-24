@@ -1,0 +1,324 @@
+{
+  "city": "Maharashtra (farm house, agricultural zone)",
+  "authority": "Urban Development Department, Maharashtra",
+  "pack_version": "1.0",
+  "verified": true,
+  "units": "metric",
+  "fsi": {
+    "base_by_road_width": [
+      {
+        "road_width_min_m": 0.0,
+        "road_width_max_m": 1000000000.0,
+        "fsi": {
+          "value": 0.04,
+          "unit": "ratio",
+          "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+          "verified": true,
+          "confidence": "high",
+          "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+        }
+      }
+    ]
+  },
+  "setbacks": {
+    "by_plot_and_road": [
+      {
+        "plot_area_min_m2": 0.0,
+        "plot_area_max_m2": 1000000000.0,
+        "road_width_min_m": 0.0,
+        "road_width_max_m": 1000000000.0,
+        "front": {
+          "value": 4.5,
+          "unit": "m",
+          "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+          "verified": true,
+          "confidence": "high",
+          "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+        },
+        "side": {
+          "value": 3.0,
+          "unit": "m",
+          "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+          "verified": true,
+          "confidence": "high",
+          "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+        },
+        "rear": {
+          "value": 3.0,
+          "unit": "m",
+          "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+          "verified": true,
+          "confidence": "high",
+          "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+        }
+      }
+    ],
+    "corner_plot": {
+      "value": "front",
+      "unit": "rule",
+      "source": "NBC 2016 Part 3 (general practice; check the state's building rules)",
+      "verified": false,
+      "confidence": "low",
+      "notes": "On a corner plot the side on the second road takes the front setback. Needs a local architect's confirmation."
+    }
+  },
+  "max_height": {
+    "value": 9.0,
+    "unit": "m",
+    "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+    "verified": true,
+    "confidence": "high",
+    "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+  },
+  "max_floors_note": "Minimum 0.4 ha (one farmhouse per holding whatever its size); FSI 0.04 up to 400 m2 built-up; G+1, 9 m. Front margin 4.5 m, or the highway rule on an NH/SH. Conservation-zone buffers allow less (FSI 0.0375, 160 m2, ground floor only).",
+  "ground_coverage": {
+    "value": 0.04,
+    "unit": "ratio",
+    "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+    "verified": true,
+    "confidence": "high",
+    "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+  },
+  "min_room": {
+    "habitable_area_m2": {
+      "value": 9.5,
+      "unit": "m2",
+      "source": "NBC 2016 Part 3 Clause 4.5.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum carpet area for any habitable room (approx 102.25 sqft)."
+    },
+    "habitable_min_width_m": {
+      "value": 2.4,
+      "unit": "m",
+      "source": "NBC 2016 Part 3 Clause 4.5.2",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear width of habitable room (approx 7 ft 10 in)."
+    },
+    "habitable_other_area_m2": {
+      "value": 7.5,
+      "unit": "m2",
+      "source": "NBC 2016 Part 3 Clause 8.1.1",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Where a dwelling has two or more habitable rooms, one must meet habitable_area_m2 and the others may be 7.5 m2 (approx 80.7 sqft)."
+    },
+    "habitable_other_min_width_m": {
+      "value": 2.1,
+      "unit": "m",
+      "source": "NBC 2016 Part 3 Clause 8.1.1",
+      "verified": false,
+      "confidence": "medium",
+      "notes": "Minimum width of the second and further habitable rooms."
+    },
+    "kitchen_area_m2": {
+      "value": 5.5,
+      "unit": "m2",
+      "source": "NBC 2016 Part 3 Clause 4.6.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum kitchen area where separate dining is provided (approx 59.2 sqft). Minimum width 1.8m."
+    },
+    "toilet_area_m2": {
+      "value": 2.6,
+      "unit": "m2",
+      "source": "NBC 2016 Part 3 Clause 4.8.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum combined bath and WC area (approx 28.0 sqft). For independent WC: 1.1 sqm; independent bath: 1.5 sqm."
+    },
+    "ceiling_height_m": {
+      "value": 2.75,
+      "unit": "m",
+      "source": "NBC 2016 Part 3 Clause 4.5.3",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear height from finished floor to ceiling soffit in habitable rooms. For bath/WC: minimum 2.2m."
+    }
+  },
+  "ventilation": {
+    "window_to_floor_ratio": {
+      "value": 0.1,
+      "unit": "ratio",
+      "source": "NBC 2016 Part 8 Clause 4",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Total unobstructed window/ventilator area opening directly to open air must be >= 10% of floor area, with at least 50% openable."
+    }
+  },
+  "doors_mm": {
+    "main": {
+      "value": 1000,
+      "unit": "mm",
+      "source": "NBC 2016 Part 3 (general practice; check the state's building rules)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear doorway opening width for main entrance door. Height >= 2000 mm."
+    },
+    "habitable": {
+      "value": 900,
+      "unit": "mm",
+      "source": "NBC 2016 Part 3 Clause 4.12.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear width for internal habitable bedroom doors. Height >= 2000 mm."
+    },
+    "toilet": {
+      "value": 750,
+      "unit": "mm",
+      "source": "NBC 2016 Part 3 Clause 4.12.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear width for bathroom and water closet doors. Height >= 2000 mm."
+    }
+  },
+  "stair": {
+    "min_width_m": {
+      "value": 0.9,
+      "unit": "m",
+      "source": "NBC 2016 Part 4 Table 7",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum width of interior staircase for single-family residential low-rise."
+    },
+    "max_riser_mm": {
+      "value": 175,
+      "unit": "mm",
+      "source": "NBC 2016 Part 4 Clause 4.4.2.4.3",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Maximum riser height for residential stairs."
+    },
+    "min_tread_mm": {
+      "value": 250,
+      "unit": "mm",
+      "source": "NBC 2016 Part 4 Clause 4.4.2.4.4",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum tread width without nosing for residential stairs."
+    }
+  },
+  "parking": {
+    "car_spaces_per_tenement": {
+      "value": 1.0,
+      "unit": "spaces",
+      "source": "NBC 2016 Part 3 (general practice; check the state's building rules)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Tenements <= 100 sqm require 1 scooter/two-wheeler space; tenements > 100 sqm require 1 car parking space (2.5m x 5.0m)."
+    },
+    "car_stall_size_m": {
+      "value": [
+        2.5,
+        5.0
+      ],
+      "unit": "m",
+      "source": "NBC 2016 Part 3 (general practice; check the state's building rules)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Minimum clear dimensions of car parking bay."
+    }
+  },
+  "structural": {
+    "min_column_mm": {
+      "value": 300,
+      "unit": "mm",
+      "source": "IS 456:2000, Cl. 26.5.3.1 & IS 13920:2016, Cl. 7.1.1",
+      "verified": false,
+      "confidence": "high",
+      "notes": ""
+    },
+    "span_depth_ratio": {
+      "value": 16.0,
+      "unit": "ratio",
+      "source": "IS 456:2000, Cl. 23.2.1 (Basic ratio is 20 for simply supported; 16 provides conservative deflection control)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Effective span-to-depth thumb rule for deflection limit states under residential live loading."
+    },
+    "seismic_zone_factor": {
+      "value": 0.16,
+      "unit": "factor",
+      "source": "IS 1893 (Part 1):2016, Table 3 & Annex E: most of the state is Zone III; check the site's district",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Zone III, Z = 0.16."
+    },
+    "basic_wind_speed_ms": {
+      "value": 44.0,
+      "unit": "m/s",
+      "source": "IS 875 (Part 3):2015, Annex A: the state's usual basic wind speed; check the site's district",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Design peak gust wind speed for 50-year return period."
+    },
+    "drainage_slope": {
+      "value": "1:60 to 1:100",
+      "unit": "gradient",
+      "source": "IS 1742:1992, Cl. 4.3 (Code of practice for building drainage)",
+      "verified": false,
+      "confidence": "high",
+      "notes": "Self-cleansing velocity gradient for 100mm underground soil/waste pipes."
+    }
+  },
+  "site_defaults": {
+    "soil_bearing_kn_m2": {
+      "value": 120.0,
+      "unit": "kN/m2",
+      "source": "Conservative placeholder until a site survey",
+      "verified": false,
+      "confidence": "low",
+      "notes": ""
+    },
+    "annual_rainfall_mm": {
+      "value": 2422.0,
+      "unit": "mm",
+      "source": "Conservative placeholder until a site survey",
+      "verified": false,
+      "confidence": "low",
+      "notes": ""
+    }
+  },
+  "approval_checklist": [
+    "Farm house permission from the Authority / Collector under the Maharashtra Land Revenue Code 1966",
+    "7/12 extract; 0.4 ha or more",
+    "Building permission under s.44 MR&TP Act 1966"
+  ],
+  "open_questions": [],
+  "bands_note": "One band for every plot: farmhouse rules are not banded by road width.",
+  "farmhouse": {
+    "min_plot_m2": {
+      "value": 4000.0,
+      "unit": "m2",
+      "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+      "verified": true,
+      "confidence": "high",
+      "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+    },
+    "max_floors": {
+      "value": 2,
+      "unit": "floors",
+      "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+      "verified": true,
+      "confidence": "high",
+      "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+    },
+    "coverage_cap_m2": {
+      "value": 400.0,
+      "unit": "m2",
+      "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+      "verified": true,
+      "confidence": "high",
+      "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+    },
+    "far_cap_m2": {
+      "value": 400.0,
+      "unit": "m2",
+      "source": "UDCPR 2020, Regulation 4.11 (ix) Agricultural Zone; margins Table 6-D, Sr. 2 (Regional Plan area)",
+      "verified": true,
+      "confidence": "high",
+      "notes": "checked against the notified text on 2026-12-24; not yet reviewed by a licensed professional"
+    }
+  }
+}

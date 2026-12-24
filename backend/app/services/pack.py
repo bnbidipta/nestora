@@ -193,19 +193,24 @@ def _rules(plot_w_m: float, plot_d_m: float, road_m: float, city: str, corner: O
 
 
 def _farm(p: Dict[str, Any], area: float, assumptions: list) -> Dict[str, Any]:
-    """Farmhouse packs: ground coverage as a ratio (a flat cap above a size), FAR likewise; the minimum plot noted."""
+    """Farmhouse packs: ground coverage and FAR as ratios, each with an optional flat cap; storeys; the minimum plot noted."""
     fh = p.get("farmhouse")
     if not fh:
         return {}
     cov = _v(p["ground_coverage"]) * area
     far = _v(p["fsi"]["base_by_road_width"][0]["fsi"]) * area
-    big = "cap_from_m2" in fh and area > _v(fh["cap_from_m2"])
-    if big:
-        cov, far = _v(fh["coverage_cap_m2"]), _v(fh["far_cap_m2"])
+    big = "cap_from_m2" in fh and area > _v(fh["cap_from_m2"])  # flat limits replace the ratios (Haryana above 2 acres)
+    if "coverage_cap_m2" in fh:  # otherwise a flat limit caps the ratio (Maharashtra: FSI 0.04 up to 400 m2)
+        cov = _v(fh["coverage_cap_m2"]) if big else min(cov, _v(fh["coverage_cap_m2"]))
+    if "far_cap_m2" in fh:
+        far = _v(fh["far_cap_m2"]) if big else min(far, _v(fh["far_cap_m2"]))
     if area < _v(fh["min_plot_m2"]):
         assumptions.append(f"The plot ({area:.0f} m²) is under the {_v(fh['min_plot_m2']):.0f} m² minimum for a farmhouse here "
                            f"({fh['min_plot_m2']['source']}); permission may need a change of land use.")
-    return {"coverage_max_m2": round(cov, 1), "fsi_max": round(far / area, 4) if area else 0.0, "farmhouse": True}
+    out = {"coverage_max_m2": round(cov, 1), "fsi_max": far / area if area else 0.0, "farmhouse": True}  # full precision; rounded at display
+    if "max_floors" in fh:
+        out["max_floors"] = int(_v(fh["max_floors"]))
+    return out
 
 
 def envelope(plot_w_m: float, plot_d_m: float, r: Dict[str, Any]) -> Dict[str, float]:

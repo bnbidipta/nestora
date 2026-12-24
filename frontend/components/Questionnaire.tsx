@@ -242,7 +242,7 @@ export default function Questionnaire() {
                 options={[{ value: 'urban', label: 'Town or city plot' }, { value: 'farmhouse', label: 'Farmhouse / rural land' }]} />
               {farm && (
                 <Select label={tl('state', 'State')} value={b.state} onChange={(v) => set('state', v)}
-                  options={[{ value: '', label: 'Choose a state' }, { value: 'haryana', label: 'Haryana' }, { value: 'other', label: 'Another state (generic rules, to check)' }]} />
+                  options={[{ value: '', label: 'Choose a state' }, { value: 'haryana', label: 'Haryana' }, { value: 'maharashtra', label: 'Maharashtra' }, { value: 'punjab', label: 'Punjab' }, { value: 'other', label: 'Another state (generic rules, to check)' }]} />
               )}
               {!farm && <Select label={tl('city', 'City')} value={b.city} onChange={(v) => set('city', v)}
                 options={[{ value: 'mumbai', label: 'Mumbai' }, { value: 'pune', label: 'Pune (coming soon)' }, { value: 'bengaluru', label: 'Bengaluru (coming soon)' },
