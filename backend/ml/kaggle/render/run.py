@@ -5,8 +5,8 @@ The prompt comes from the backend (prompt.txt, written by scripts/render_batch.p
 /kaggle/working/<house_id>/<house_id>_photo.jpg.
 Model: FLUX.2 [klein] 4B (Apache-2.0), fp16 on one T4 (picked in a bake-off against SDXL canny/depth and
 Z-Image-Turbo, which does not fit a T4). A photo is kept only if the building's outline stays where the exact depth map
-(depth.png, same camera) puts it and the snapshot's edges survive. Three seeds (the first try and two re-renders) are
-made; then an open vision model (Qwen2.5-VL 7B, after FLUX is freed) finds the windows on the front wall of the
+(depth.png, same camera) puts it and the snapshot's edges survive. Up to six seeds are tried until three keep the outline;
+then an open vision model (Qwen2.5-VL 7B, after FLUX is freed) finds the windows on the front wall of the
 snapshot and of each photo. Windows the image model invented are removed with LaMa (up to two rounds), and the first
 photo with every designed window, no invented one and its front door is kept. None: no photo, and
 <house_id>_rejected.json says why, so the app shows the 3D view and the batch doesn't retry every night.
@@ -73,7 +73,9 @@ for house in sorted(d for d in glob.glob(os.path.join(DATA, "nest_*")) if os.pat
     prompt = KEEP + open(os.path.join(house, "prompt.txt"), encoding="utf-8").read()
     e = edges(guide)
     cands = []
-    for seed in random.sample(range(10 ** 6), 3):  # fresh seeds each run, so "Try again" really tries again
+    for seed in random.sample(range(10 ** 6), 6):  # fresh seeds each run, so "Try again" really tries again
+        if len(cands) == 3:  # three photos that keep the outline are enough for the window check
+            break
         t = time.time()
         out = pipe(prompt=prompt, image=guide, height=H, width=W, num_inference_steps=4,
                    generator=torch.Generator("cuda").manual_seed(seed)).images[0]
@@ -112,7 +114,8 @@ def _ask(img, q, n=30):
 
 def windows(img):
     """Boxes (x0, y0, x1, y1, in W x H pixels) of the windows on the front wall."""
-    a, (mw, mh) = _ask(img, "Locate every window on the front wall of the house (not the gate or compound wall). "
+    a, (mw, mh) = _ask(img, "Locate every window on the front wall of the house, including narrow glass panels beside a door "
+                            "(not the door itself, the gate or the compound wall). "
                             "Output the bounding boxes as JSON: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"window\"}]", 600)
     sx, sy = W / mw, H / mh
     return [(b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy) for b in
