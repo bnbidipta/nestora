@@ -56,7 +56,7 @@ export default function PhotoRender({ twin, canEdit, onUpdate }: { twin: HouseTw
     try {
       const { shootTwin } = await import('@/lib/streetView');
       const shot = shootTwin(twin, 'image/png', true);  // colour guide and exact depth from the same camera
-      await requestPhoto(twin.house_id, shot.color, shot.depth);
+      await requestPhoto(twin.house_id, shot.color, shot.depth, shot.windows);
       onUpdate(await getHouse(twin.house_id));
     } catch (e) { setErr(e instanceof Error ? e.message : 'Could not start the picture.'); } finally { setBusy(false); }
   };

@@ -19,7 +19,7 @@ const DEPTH = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
 });
 
-export interface StreetShot { color: string; depth?: string; scene?: THREE.Scene }
+export interface StreetShot { color: string; depth?: string; windows?: string; scene?: THREE.Scene }
 
 export function streetView(rooms: SnapRoom[], look: Look | undefined, plot?: [number, number, number, number], type = 'image/png',
   opts: { openings?: PlacedOpening[]; depth?: boolean; floorHeights?: Record<number, number> } = {}): StreetShot {
@@ -80,7 +80,7 @@ export function streetView(rooms: SnapRoom[], look: Look | undefined, plot?: [nu
   }
   gl.render(scene, camera);
   const url = gl.domElement.toDataURL(type, 0.85);
-  let depth: string | undefined;
+  let depth: string | undefined, windows: string | undefined;
   if (opts.depth) {  // same scene and camera: depth aligns pixel for pixel with the colour guide
     const dist = camera.position.distanceTo(elevation ? P(hx, hy0, house.roofTop * 0.45) : P(cx, cy, house.roofTop * 0.42));
     // the range spans the house only (nearest corner to farthest), so walls, steps and setbacks read as depth
@@ -94,13 +94,22 @@ export function streetView(rooms: SnapRoom[], look: Look | undefined, plot?: [nu
     gl.render(scene, camera);
     depth = gl.domElement.toDataURL('image/png');
     scene.overrideMaterial = null;
+    // window mask, same camera: the design's own window glass white, everything else black (trees in front hide it,
+    // as they do in the photo); the photo check matches each photo window to one of these
+    const white = new THREE.MeshBasicMaterial({ color: '#ffffff' }), black = new THREE.MeshBasicMaterial({ color: '#000000' });
+    const saved: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+    scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) { const m = o as THREE.Mesh; saved.push([m, m.material]); m.material = m.userData.kind === 'glass' ? white : black; } });
+    gl.render(scene, camera);
+    windows = gl.domElement.toDataURL('image/png');
+    saved.forEach(([m, mat]) => { m.material = mat; });
+    white.dispose(); black.dispose();
     scene.background = bg;
   }
   geos.forEach((g) => g.dispose());
   disp.forEach((d) => d.dispose());
   mats.dispose();
   gl.dispose();
-  return { color: url, depth };
+  return { color: url, depth, windows };
 }
 
 /** Front-garden planting from the garden choice, in the setback in front of the house (feet): palms with crowns, round

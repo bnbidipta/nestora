@@ -85,7 +85,8 @@ for house in sorted(d for d in glob.glob(os.path.join(DATA, "nest_*")) if os.pat
             out.save(os.path.join(OUT, hid, f"{hid}_shape{seed}.jpg"), quality=70)  # kept for review
         if shape >= 0.8 and rim >= 0.9:  # bake-off: klein 0.91+/0.97+, the same photo shifted 60 px 0.63-0.75 outline
             cands.append((shape + rim, seed, out))
-    jobs.append((hid, guide, sorted(cands, key=lambda c: -c[0])))
+    wp = os.path.join(house, "windows.png")  # the design's own window glass from the 3D model, if the app sent it
+    jobs.append((hid, guide, sorted(cands, key=lambda c: -c[0]), Image.open(wp).convert("L").resize((W, H)) if os.path.exists(wp) else None))
 
 # ---- window and door count check: FLUX out, the vision model in (both don't fit the two T4s at once) ----
 del pipe
@@ -112,10 +113,10 @@ def _ask(img, q, n=30):
     return a, (gw * 14, gh * 14)  # the size the model saw: its boxes are in these pixels
 
 
-def windows(img):
-    """Boxes (x0, y0, x1, y1, in W x H pixels) of the windows on the front wall."""
-    a, (mw, mh) = _ask(img, "Locate every window on the front wall of the house, including narrow glass panels beside a door "
-                            "(not the door itself, the gate or the compound wall). "
+def windows(img, every=False):
+    """Boxes (x0, y0, x1, y1, in W x H pixels) of the windows on the front wall (every: all walls in view)."""
+    a, (mw, mh) = _ask(img, f"Locate every window on {'any wall' if every else 'the front wall'} of the house, including narrow "
+                            "glass panels beside a door (not the door itself, the gate or the compound wall). "
                             "Output the bounding boxes as JSON: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"window\"}]", 600)
     sx, sy = W / mw, H / mh
     return [(b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy) for b in
@@ -128,7 +129,7 @@ def added(photo_boxes, design_boxes, pad=25):
     return [b for b in photo_boxes if not any(inside(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), d) for d in design_boxes)]
 
 
-def wall_over(img, boxes, pad=12):
+def wall_over(img, boxes, pad=20):  # wide enough to take the frame, sill and its shadow (12 px left ghosts)
     """Removes each invented window (frame, sill and shadow included) with LaMa: the wall continues over it."""
     m = Image.new("L", (W, H), 0)
     for b in boxes:
@@ -140,11 +141,20 @@ def wall_over(img, boxes, pad=12):
     return Image.fromarray((y * 255).astype(np.uint8)[:H, :W])
 
 
-def matches(out, design, want):
+MIN_WIN_PX = 600  # a window in the mask smaller than this (far, or mostly behind a tree) isn't required in the photo
+
+
+def mask_boxes(mask):
+    """Each window of the design as a box (x0, y0, x1, y1) in W x H pixels, from the 3D model's window mask."""
+    n, _, st, _ = cv2.connectedComponentsWithStats((np.asarray(mask) > 127).astype(np.uint8))
+    return [(x, y, x + w, y + h, a) for x, y, w, h, a in st[1:]]
+
+
+def matches(out, design, want, big=None, every=False):
     """The photo shows the design's front: no invented window, no designed window missing (by position, not by a count
     the model may read differently between a 3D snapshot and a photo), and a front door where the design has one."""
-    got = windows(out)
-    missing = [d for d in design if added([d], got)]  # a designed window with no photo window on it
+    got = windows(out, every)
+    missing = [d for d in (design if big is None else big) if added([d], got)]  # a designed window with no photo window on it
     doors = counts(out)[1]
     return not added(got, design) and not missing and (doors or 0) >= min(want[1] or 0, 1)
 
@@ -161,23 +171,28 @@ def counts(img):
     return (int(w.group(1)) if w else None, int(d.group(1)) if d else None)
 
 
-for hid, guide, cands in jobs:
+for hid, guide, cands, wmask in jobs:
     want = counts(guide)
-    design = windows(guide)
+    if wmask is not None:  # exact: where the 3D model's windows are
+        boxes = mask_boxes(wmask)
+        design, big = [b[:4] for b in boxes], [b[:4] for b in boxes if b[4] >= MIN_WIN_PX]
+    else:  # the vision model reads them off the snapshot
+        design = big = windows(guide)
     seen = []
     for _, seed, out in cands:
         got = counts(out)
         out.save(os.path.join(OUT, hid, f"{hid}_try{seed}.jpg"), quality=80)  # kept for review of a rejected photo
-        extra, n_out = added(windows(out), design), 0
+        every = wmask is not None
+        extra, n_out = added(windows(out, every), design), 0
         for _ in range(2):  # windows the image model invented: remove them, then look again for any left
             if not extra:
                 break
             out, n_out = wall_over(out, extra), n_out + len(extra)
-            extra = added(windows(out), design)
+            extra = added(windows(out, every), design)
         if n_out:
             out.save(os.path.join(OUT, hid, f"{hid}_try{seed}_fixed.jpg"), quality=80)
             got = counts(out)
-        ok = matches(out, design, want)
+        ok = matches(out, design, want, big, every)
         seen.append({"seed": seed, "windows": got[0], "doors": got[1], "painted_out": n_out, "ok": ok})
         print(f"{hid} seed {seed}: windows/doors {got} vs design {want}, {n_out} painted out, ok {ok}", flush=True)
         if ok:

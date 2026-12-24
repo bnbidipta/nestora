@@ -371,6 +371,7 @@ def edit(house_id: str, body: EditIn, _u: Optional[str] = Depends(require_edit))
 class PhotoIn(BaseModel):
     image: str = Field(max_length=6_000_000)  # data:image/png;base64,... street-view snapshot from the browser's 3D model
     depth: Optional[str] = Field(default=None, max_length=6_000_000)  # exact depth map from the same camera (PNG)
+    windows: Optional[str] = Field(default=None, max_length=6_000_000)  # the design's window glass, white on black (PNG)
 
 
 class PreviewIn(BaseModel):
@@ -420,6 +421,9 @@ def request_photo(house_id: str, body: PhotoIn, bg: BackgroundTasks, _u: Optiona
     depth = _png(body.depth, "depth map") if body.depth else None
     if depth and depth[16:24] != png[16:24]:
         raise HTTPException(status_code=422, detail="The depth map must be the same size as the snapshot.")
+    wins = _png(body.windows, "window mask") if body.windows else None
+    if wins and wins[16:24] != png[16:24]:
+        raise HTTPException(status_code=422, detail="The window mask must be the same size as the snapshot.")
     lock = photo.house_lock(house_id)
     if not lock.acquire(blocking=False):  # this design is being started right now
         raise HTTPException(status_code=429, detail="Your photo is already starting.")
@@ -436,7 +440,7 @@ def request_photo(house_id: str, body: PhotoIn, bg: BackgroundTasks, _u: Optiona
         HouseTwinRepository.save(twin)
     finally:
         lock.release()
-    bg.add_task(photo.make_photo, house_id, key, png, depth)
+    bg.add_task(photo.make_photo, house_id, key, png, depth, wins)
     return {"render": twin.metadata["render"]}
 
 

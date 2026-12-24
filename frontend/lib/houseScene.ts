@@ -184,6 +184,7 @@ export function addHouse(scene: THREE.Scene, house: { boxes: Box[]; tris: Tri[] 
     mesh.position.copy(P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2));
     const tile = tileOf(m);
     if (tile) worldUV(g, mesh.position, tile);
+    mesh.userData.kind = b.kind;  // the street view's window mask finds the glass by it
     mesh.castShadow = shadows && b.kind !== 'glass';
     mesh.receiveShadow = true;
     scene.add(mesh);

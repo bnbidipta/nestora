@@ -79,6 +79,8 @@ def main():
         open(os.path.join(d, "guide.png"), "wb").write(httpx.get(m["render"]["guide"], timeout=60).raise_for_status().content)
         if m["render"].get("depth"):  # exact depth from the 3D model: the kernel's outline check
             open(os.path.join(d, "depth.png"), "wb").write(httpx.get(m["render"]["depth"], timeout=60).raise_for_status().content)
+        if m["render"].get("windows"):  # the design's windows, white on black: the kernel's window check
+            open(os.path.join(d, "windows.png"), "wb").write(httpx.get(m["render"]["windows"], timeout=60).raise_for_status().content)
         from backend.app.models.twin import Geometry
         geo = Geometry(**r["twin"]["geometry"]) if r["twin"].get("geometry") else None
         open(os.path.join(d, "prompt.txt"), "w", encoding="utf-8").write(photo.prompt_for(m.get("look") or {}, photo.facade_counts(geo)))
