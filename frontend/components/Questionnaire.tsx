@@ -183,7 +183,7 @@ export default function Questionnaire() {
     <div className="min-w-0">
       <p className="mb-2 text-sm text-muted">Step {step + 1} of {STEPS.length}: <span className="font-semibold text-ink">{STEPS[step]}</span></p>
       <div className="mb-3 h-1 rounded-full bg-line" aria-hidden><div className="h-1 rounded-full bg-terra transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
-      <ol className="mb-6 flex flex-wrap gap-2" aria-label="Steps">
+      <ol className="mb-6 hidden flex-wrap gap-2 sm:flex" aria-label="Steps">
         {STEPS.map((s, i) => (
           <li key={s}>
             <button type="button" onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined}

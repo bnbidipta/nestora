@@ -49,7 +49,7 @@ export default function HouseViewerPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center gap-2 whitespace-nowrap sm:w-auto">
           <SaveHouseButton houseId={twin.house_id} />
           <Link
             href={`/house/${twin.house_id}/review`}

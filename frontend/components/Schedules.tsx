@@ -20,10 +20,10 @@ export default function Schedules({ twin }: { twin: HouseTwin }) {
   const td = 'px-2 py-1.5 text-sm text-ink/90 tabular-nums';
   return (
     <section className="mt-8 grid gap-6 lg:grid-cols-2" aria-label="Schedules">
-      <div className="rounded-2xl border border-line bg-card p-4">
+      <div className="min-w-0 rounded-2xl border border-line bg-card p-4">
         <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink"><DoorOpen className="h-4 w-4 text-gold-dark" aria-hidden />Door and window schedule</h2>
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <div className="overflow-x-auto"><table className="w-full min-w-[520px]">
             <thead><tr className="border-b border-line"><th className={th}>Tag</th><th className={th}>Type</th><th className={th}>Size (W × H)</th><th className={th}>Sill</th><th className={th}>Nos</th><th className={th}>Where</th></tr></thead>
             <tbody>
               {s.openings.types.map((t) => (
@@ -37,12 +37,12 @@ export default function Schedules({ twin }: { twin: HouseTwin }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </div>
-      <div className="rounded-2xl border border-line bg-card p-4">
+      <div className="min-w-0 rounded-2xl border border-line bg-card p-4">
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink">Area statement</h2>
-        <table className="w-full">
+        <div className="overflow-x-auto"><table className="w-full min-w-[520px]">
           <thead><tr className="border-b border-line"><th className={th}>Floor</th><th className={th}>Built-up</th><th className={th}>Open areas</th></tr></thead>
           <tbody>
             {s.areas.floors.map((f) => (
@@ -54,14 +54,14 @@ export default function Schedules({ twin }: { twin: HouseTwin }) {
             ))}
             <tr className="font-semibold"><td className={td}>Total</td><td className={td}>{s.areas.total_built_up_sqft.toLocaleString('en-IN')} sq.ft<div className="text-xs font-normal text-muted">{s.areas.total_built_up_m2} m²</div></td><td className={td} /></tr>
           </tbody>
-        </table>
+        </table></div>
         <p className="mt-3 text-sm text-ink/80">Plot {s.areas.plot_sqft.toLocaleString('en-IN')} sq.ft · FSI used {s.areas.fsi_used ?? '—'} · ground coverage {s.areas.ground_coverage != null ? `${Math.round(s.areas.ground_coverage * 100)}%` : '—'}</p>
       </div>
       {pts && cols.length > 0 && (
-        <div className="rounded-2xl border border-line bg-card p-4 lg:col-span-2">
+        <div className="min-w-0 rounded-2xl border border-line bg-card p-4 lg:col-span-2">
           <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-ink">Electrical and plumbing points</h2>
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <div className="overflow-x-auto"><table className="w-full min-w-[520px]">
               <thead><tr className="border-b border-line"><th className={th}>Room</th>{cols.map((k) => <th key={k} className={th}>{pts.names[k]}</th>)}</tr></thead>
               <tbody>
                 {Object.entries(pts.rooms).map(([room, c]) => (
@@ -69,7 +69,7 @@ export default function Schedules({ twin }: { twin: HouseTwin }) {
                 ))}
                 <tr className="font-semibold"><td className={td}>Total</td>{cols.map((k) => <td key={k} className={td}>{pts.total[k]}</td>)}</tr>
               </tbody>
-            </table>
+            </table></div>
           </div>
         </div>
       )}
