@@ -1,7 +1,7 @@
 """
 Kaggle job (free T4): labels house photos with a small open vision model, one photo at a time, with the same prompt and
 vocabulary as scripts/label_house_photos.py (prompt.txt in the dataset). Output: /kaggle/working/labels_vlm.jsonl.
-Run on the 300-photo sample first and compared with the Gemini/Claude labels (scripts/compare_photo_labels.py).
+Run on the 300-photo sample first and compared with the Gemini/Claude labels.
 Model: Qwen3-VL-4B-Instruct (Apache-2.0), fp16 (T4 has no bf16).
 """
 import glob

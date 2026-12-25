@@ -299,7 +299,7 @@ def _bounds(room: Dict[str, Any], depth: float, stair: Dict[str, float]) -> Opti
 
 
 def _fit_row(rooms: List[Dict[str, Any]], width: float, depth: float, stair: Dict[str, float],
-             stair_left: bool, y: float, last_row: bool = False) -> Optional[List[Dict[str, Any]]]:
+             stair_left: bool, y: float) -> Optional[List[Dict[str, Any]]]:
     rooms = list(rooms)
     bounds = [_bounds(rm, depth, stair) for rm in rooms]
     if any(b is None for b in bounds) or sum(b[0] for b in bounds) > width + 1e-6:
