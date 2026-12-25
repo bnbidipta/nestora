@@ -41,16 +41,19 @@ export default function ExteriorPanel({ houseId, current, onChanged }: { houseId
   const sel = 'h-10 w-full rounded-2xl border border-line bg-card px-2 text-sm text-ink';
 
   return (
-    <section className="rounded-2xl border border-line bg-card p-4 print:hidden" aria-label="Customise exterior">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 tabular-nums text-xs font-semibold uppercase tracking-wider text-ink"><Paintbrush className="h-4 w-4 text-gold-dark" aria-hidden />Customise exterior</h3>
+    <details className="group rounded-2xl border border-line bg-card p-4 print:hidden" aria-label="Customise exterior">
+      <summary className="flex min-h-[44px] cursor-pointer items-center gap-2 text-base font-semibold text-ink">
+        <Paintbrush className="h-4 w-4 text-gold-dark" aria-hidden />Change the outside of the house
+        <span className="ml-auto text-sm font-normal text-muted group-open:hidden">Walls, roof, windows, garden</span>
+      </summary>
+      <div className="mt-3 flex justify-end">
         <button type="button" disabled={busy} onClick={() => send({ reset: true })} className="inline-flex items-center gap-1 text-xs text-muted underline disabled:opacity-50"><RotateCcw className="h-3 w-3" aria-hidden />Back to the style&apos;s defaults</button>
       </div>
       <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send({ text }); }}>
         <label className="sr-only" htmlFor="ext-text">Describe the exterior you want</label>
         <input id="ext-text" value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="e.g. exposed brick on the ground floor, white above, black window frames"
           className="h-11 flex-1 rounded-2xl border border-line bg-card px-3 text-sm text-ink" />
-        <button type="submit" disabled={busy || !text.trim()} className="inline-flex items-center gap-1.5 rounded-full bg-terra px-4 text-sm font-semibold text-white hover:bg-terra-dark disabled:opacity-50">
+        <button type="submit" disabled={busy || !text.trim()} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-terra px-4 text-sm font-semibold text-terra hover:bg-terra/10 disabled:opacity-50">
           {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}Apply
         </button>
       </form>
@@ -80,6 +83,6 @@ export default function ExteriorPanel({ houseId, current, onChanged }: { houseId
           <input type="color" disabled={busy} defaultValue={current.accent_colour} onBlur={(e) => e.target.value !== current.accent_colour && send({ choices: { accent_colour: e.target.value } })} className="block h-10 w-full rounded-2xl border border-line bg-card" />
         </label>
       </div>
-    </section>
+    </details>
   );
 }

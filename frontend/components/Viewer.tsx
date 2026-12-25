@@ -128,10 +128,6 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
 
   return (
     <div className="flex flex-col gap-6 print:block">
-      <PhotoRender twin={twin} canEdit={canEdit} onUpdate={setTwin} />
-      {canEdit && <ExteriorPanel houseId={twin.house_id} current={((twin.metadata as Record<string, any>)?.look as Look | undefined)?.exterior} onChanged={async () => setTwin(await getHouse(twin.house_id))} />}
-      {canEdit && <WhatIf houseId={twin.house_id} onKept={async () => setTwin(await getHouse(twin.house_id))} />}
-      {canEdit && <Versions houseId={twin.house_id} stamp={String((twin.metadata as Record<string, unknown>)?.candidate_id ?? '')} onRestored={async () => setTwin(await getHouse(twin.house_id))} />}
       <div className="flex-1 rounded-2xl border border-line bg-card p-4 sm:p-6 print:border-0 print:bg-card print:p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/80 pb-4 print:hidden">
           <div role="radiogroup" aria-label="Plan, elevation or 3D" className="flex rounded-lg border border-line p-0.5">
@@ -328,24 +324,34 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
 
         <div className="mt-5 grid grid-cols-2 gap-2 border-t border-line/80 pt-4 sm:grid-cols-4 print:hidden">
           {canEdit && <button type="button" disabled={busy} onClick={() => edit('mirror')} className="col-span-2 flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><FlipHorizontal className="h-3.5 w-3.5" />Mirror the plan</button>}
+          <details className="col-span-2 rounded-lg border border-line sm:col-span-2">
+            <summary className="flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 px-3 text-sm text-ink hover:bg-paper2"><Download className="h-4 w-4" aria-hidden />Download</summary>
+            <div className="grid gap-2 p-2">
           <button type="button" onClick={() => { track('export', { format: 'dxf' }); downloadFile(dxfUrl(twin.house_id), `${twin.house_id}.dxf`, twin.house_id).catch(() => {}); }} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Download className="h-3.5 w-3.5" />DXF (CAD)</button>
           <button type="button" onClick={() => { track('export', { format: 'glb' }); import('@/lib/glb').then(({ downloadGlb }) => downloadGlb(twin)).catch(() => {}); }} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Download className="h-3.5 w-3.5" />3D model (GLB)</button>
           <button type="button" onClick={() => { track('export', { format: 'pdf' }); window.print(); }} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Printer className="h-3.5 w-3.5" />PDF / print</button>
+              <a href={`/house/${twin.house_id}/poster`} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Printer className="h-3.5 w-3.5" />Poster &amp; architect pack</a>
+            </div>
+          </details>
           <a href={`https://wa.me/?text=${encodeURIComponent('My Nestora house concept: ' + (typeof window !== 'undefined' ? window.location.href.split('?')[0] : ''))}`} target="_blank" rel="noopener noreferrer"
             onClick={() => track('design_shared', { via: 'whatsapp' })} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Share2 className="h-3.5 w-3.5" />WhatsApp</a>
           <button type="button" onClick={share} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Copy className="h-3.5 w-3.5" />Copy link</button>
-          <a href={`/house/${twin.house_id}/poster`} className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs text-ink hover:bg-paper2"><Printer className="h-3.5 w-3.5" />Poster &amp; architect pack</a>
           <div className="col-span-2 sm:col-span-4">
             <FlyInVideo rooms={twin.floors.flatMap((f) => f.rooms.map((r) => ({ f: f.floor_no, name: r.name, t: r.type ?? '', x: r.x ?? 0, y: r.y ?? 0, w: r.length_ft, d: r.width_ft })))}
               look={(twin.metadata as Record<string, any>)?.look as Look | undefined}
               plot={[-sbSide, -sbFront, -sbSide + twin.plot.plot_width_ft, -sbFront + twin.plot.plot_depth_ft]}
               caption={`${twin.plot.plot_width_ft} × ${twin.plot.plot_depth_ft} ft home`} fileName={`nestora-${twin.house_id}`} />
           </div>
-          <a href={`/house/${twin.house_id}/boq`} className="col-span-2 flex items-center justify-between rounded-full bg-terra sm:col-span-4 px-4 py-2.5 text-xs font-semibold text-white hover:bg-terra">
+          <a href={`/house/${twin.house_id}/boq`} className="col-span-2 flex min-h-[44px] items-center justify-between rounded-full border border-terra px-4 text-sm font-semibold text-terra hover:bg-terra/10 sm:col-span-4">
             <span>Cost estimate (3 finish levels)</span><ChevronRight className="h-4 w-4" />
           </a>
         </div>
       </aside>
+      {/* the design comes first; the photo, styling, what-ifs and versions follow it */}
+      <PhotoRender twin={twin} canEdit={canEdit} onUpdate={setTwin} />
+      {canEdit && <ExteriorPanel houseId={twin.house_id} current={((twin.metadata as Record<string, any>)?.look as Look | undefined)?.exterior} onChanged={async () => setTwin(await getHouse(twin.house_id))} />}
+      {canEdit && <WhatIf houseId={twin.house_id} onKept={async () => setTwin(await getHouse(twin.house_id))} />}
+      {canEdit && <Versions houseId={twin.house_id} stamp={String((twin.metadata as Record<string, unknown>)?.candidate_id ?? '')} onRestored={async () => setTwin(await getHouse(twin.house_id))} />}
     </div>
   );
 }

@@ -150,3 +150,8 @@ def test_state_farmhouse_packs_follow_the_notified_rules():
     mh = pack.for_brief(Brief(plot_width_ft=600, plot_depth_ft=600, plot_kind="farmhouse", state="Maharashtra"))
     assert mh["coverage_max_m2"] == 400 and round(mh["fsi_max"] * 600 * 600 * pack.FT * pack.FT) == 400  # UDCPR 4.11(ix)
     assert "generic" in pack.for_brief(Brief(plot_width_ft=200, plot_depth_ft=200, plot_kind="farmhouse", state="karnataka"))["city"]
+
+
+def test_rupees_in_indian_grouping():
+    from backend.app.services.derive import inr
+    assert [inr(n) for n in (999, 1000, 100000, 2185495, 123456789)] == ["₹999", "₹1,000", "₹1,00,000", "₹21,85,495", "₹12,34,56,789"]

@@ -101,7 +101,7 @@ export default function BOQTable({ twin }: { twin: HouseTwin }) {
           <h2 className="mb-4 flex items-center gap-2 tabular-nums text-sm uppercase tracking-wider text-ink">
             <Coins className="h-4 w-4 text-terra" aria-hidden /> Cost breakdown ({tier})
           </h2>
-          <table className="w-full text-left text-sm">
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm">
             {range && (
               <thead><tr className="text-xs text-muted"><th /><th className="py-1 text-right font-normal">Low</th><th className="py-1 text-right font-normal">Expected</th><th className="py-1 text-right font-normal">High</th></tr></thead>
             )}
@@ -121,7 +121,7 @@ export default function BOQTable({ twin }: { twin: HouseTwin }) {
                 {range && <td className="py-2 text-right">{formatINR(range.high.total)}</td>}
               </tr>
             </tbody>
-          </table>
+          </table></div>
           {info && <p className="mt-3 text-xs text-muted">Rates as of {info.rates_as_of} (Mumbai, unverified draft), excluding GST. {info.gst_note}</p>}
         </section>
 
@@ -129,13 +129,13 @@ export default function BOQTable({ twin }: { twin: HouseTwin }) {
           <h2 className="mb-4 flex items-center gap-2 tabular-nums text-sm uppercase tracking-wider text-ink">
             <FileSpreadsheet className="h-4 w-4 text-terra" aria-hidden /> Material quantities
           </h2>
-          <table className="w-full text-left text-sm">
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm">
             <tbody className="divide-y divide-line/60 tabular-nums text-ink/80">
               {quantities.map(([k, v]) => (
                 <tr key={k}><td className="py-2">{k}</td><td className="py-2 text-right">{v}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <p className="mt-3 text-xs text-muted">Thumb-rule quantities per unit of built-up area; a quantity surveyor refines these from drawings.</p>
         </section>
       </div>

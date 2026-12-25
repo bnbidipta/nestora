@@ -14,7 +14,7 @@ export default function ConsentBanner() {
     if (c === 'granted') track('consent_granted');
   };
   return (
-    <div role="dialog" aria-label="Privacy choice" className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-2xl border border-line bg-card p-4 text-sm text-ink shadow-2xl">
+    <div role="dialog" aria-label="Privacy choice" className="fixed inset-x-3 bottom-3 z-50 rounded-2xl border border-line bg-card p-4 text-sm text-ink shadow-2xl sm:left-auto sm:right-4 sm:max-w-sm">
       <p>We&apos;d like to count anonymous usage (which steps people finish) to improve the pilot. No names, emails or plot addresses are sent.</p>
       <div className="mt-3 flex gap-2">
         <button type="button" onClick={() => choose('granted')} className="rounded-full bg-terra px-5 py-2 font-semibold text-white hover:bg-terra-dark">Allow</button>

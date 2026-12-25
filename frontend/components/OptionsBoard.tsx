@@ -83,7 +83,15 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
       });
       return;
     }
-    startOptions(houseId)
+    // Coming back to the board: show the options this brief already has (saving the brief clears `search`),
+    // and only search again when there are none. A start that races another (409) also falls back to them.
+    const saved = () => optionsProgress(houseId).then((p) =>
+      p.options.length && p.search ? ({ success: true, status: 'choosing', ...p } as OptionsResponse) : null);
+    saved().catch(() => null)
+      .then((r) => r ?? startOptions(houseId).catch(async (e) => {
+        if (e instanceof ApiError && e.status === 409) { const again = await saved().catch(() => null); if (again) return again; }
+        throw e;
+      }))
       .then((r) => { setRes(r); track('options_shown', { ms: Date.now() - started }); })
       .catch((e) => setError(e.message))
       .finally(() => setBusy(null));

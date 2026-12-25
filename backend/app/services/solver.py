@@ -231,9 +231,13 @@ def preflight(brief: Brief, strat: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                    else rm["min_area"] for rm in rooms if rm["floor"] == f and rm["prio"] == 1)
         if need > plate + 1e-6:
             return {"status": "infeasible", "scope": {"floor": f, "need_m2": round(need, 2), "buildable_m2": round(plate, 2)},
-                    "why": f"Floor {f}'s required rooms need {need:.1f} m² before circulation; the buildable area is {plate:.1f} m²."}
+                    "why": f"The {_floor(f)}'s rooms need {need:.1f} m² before corridors and stairs, but only {plate:.1f} m² can be built on."}
     return None
 
+
+
+def _floor(f: int) -> str:
+    return ("ground floor", "first floor", "second floor", "third floor")[f] if 0 <= f <= 3 else f"floor {f}"
 
 def solve_ex(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Optional[Dict[str, Any]] = None,
              step_m: Optional[float] = None, resize: Optional[Dict[str, tuple]] = None, concept: Optional[str] = None) -> Dict[str, Any]:
@@ -523,13 +527,13 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
             scope = {"floor": f, "privacy": "none" if private is None else "private" if private else "open", "even_split": even,
                      "stair_fixed": "stair" in core, "rooms": [x["id"] for x in fr], "time_limit_s": TIME_LIMIT_S}
             if status == cp_model.INFEASIBLE and "stair" in core:  # only this stair position is ruled out, not the site
-                return _Outcome("search_limit", scope, f"No layout for floor {f} with the stair where the floor below put it; "
-                                                       "other stair positions were not tried.")
+                return _Outcome("search_limit", scope, f"The {_floor(f)} couldn't be laid out around the stair from the floor "
+                                                       "below; other stair positions weren't tried.")
             if status == cp_model.INFEASIBLE:
-                return _Outcome("infeasible", scope, f"Floor {f}: these rooms cannot fit together under the current model.")
+                return _Outcome("infeasible", scope, f"The {_floor(f)} can't fit all the rooms you asked for at the sizes the rules need.")
             if status == cp_model.MODEL_INVALID:
                 return _Outcome("error", scope, "The solver model was invalid.")
-            return _Outcome("search_limit", scope, f"Floor {f}: no layout found within {TIME_LIMIT_S:g} s.")
+            return _Outcome("search_limit", scope, f"No layout for the {_floor(f)} was found in the time allowed.")
         for rm in fr:
             if not sol.Value(present[rm["id"]]):
                 dropped.append(rm["id"])

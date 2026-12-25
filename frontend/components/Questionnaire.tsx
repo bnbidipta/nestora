@@ -181,12 +181,14 @@ export default function Questionnaire() {
   return (
     <div className="mx-auto max-w-6xl lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
     <div className="min-w-0">
-      <ol className="mb-6 flex flex-wrap gap-1.5" aria-label="Steps">
+      <p className="mb-2 text-sm text-muted">Step {step + 1} of {STEPS.length}: <span className="font-semibold text-ink">{STEPS[step]}</span></p>
+      <div className="mb-3 h-1 rounded-full bg-line" aria-hidden><div className="h-1 rounded-full bg-terra transition-all" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
+      <ol className="mb-6 hidden flex-wrap gap-2 sm:flex" aria-label="Steps">
         {STEPS.map((s, i) => (
           <li key={s}>
             <button type="button" onClick={() => setStep(i)} aria-current={i === step ? 'step' : undefined}
-              className={`rounded-full px-3 py-1 tabular-nums text-xs ${i === step ? 'bg-card text-ink' : i < step ? 'bg-line text-ink' : 'bg-paper2 text-muted'}`}>
-              {i + 1}. {s}
+              className={`min-h-[44px] rounded-full border px-3 text-sm ${i === step ? 'border-terra bg-terra/10 font-semibold text-ink' : i < step ? 'border-line bg-card text-ink' : 'border-line bg-paper2 text-muted'}`}>
+              <span className="inline-flex items-center gap-1">{i < step ? <Check className="h-3.5 w-3.5 text-terra" aria-label="done" /> : `${i + 1}.`} {s}</span>
             </button>
           </li>
         ))}
@@ -256,16 +258,20 @@ export default function Questionnaire() {
               <Select label={tl('road_width_m', 'Road in front')} value={roadKind} onChange={(v) => { setRoadKind(v); set('road_width_m', ROAD_M[v]); }}
                 info="The width of the road decides how many floors and how much built-up area the building rules allow."
                 options={[{ value: 'lane', label: 'Narrow lane' }, { value: 'street', label: 'Normal street' }, { value: 'main', label: 'Main road' }, { value: 'unsure', label: 'Not sure' }]} />
+              <Toggle label={tl('corner_plot', 'Corner plot')} info="Roads on two sides." checked={b.corner_plot} onChange={(v) => set('corner_plot', v)} />
+            </div>
+            <details className="mt-4 rounded-2xl border border-line p-4">
+              <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-semibold text-ink">More about the site <span className="font-normal text-muted">(optional: soil, flooding, sewer)</span></summary>
+              <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Select label={tl('soil', 'Soil')} value={b.soil} onChange={(v) => set('soil', v)} info="Not sure? Keep the default: we assume the weakest common soil, which is the safe choice."
                 options={[{ value: 'black_cotton', label: "Don't know" }, { value: 'red_soil', label: 'Red / murrum soil' }, { value: 'hard_rock', label: 'Hard rock' }, { value: 'coastal', label: 'Coastal / reclaimed' }]} />
-              <div className="hidden sm:block" />
-              <Toggle label={tl('corner_plot', 'Corner plot')} info="Roads on two sides." checked={b.corner_plot} onChange={(v) => set('corner_plot', v)} />
               <Toggle label={tl('flood_prone', 'The street floods in monsoon')} info="We raise the plinth and add steps plus a ramp." checked={b.flood_prone} onChange={(v) => set('flood_prone', v)} />
               <Toggle label="Municipal sewer at the road" info="If there is none, we add a septic tank and soak pit sized for your family (IS 2470)." checked={b.sewer_available ?? true} onChange={(v) => set('sewer_available', v)} />
               <NumberField label="Soil test: safe bearing capacity (optional)" unit="kN/m²" min={0} max={1000} step={10} placeholder="No test yet"
                 value={b.soil_sbc_kn_m2 ?? NaN} onChange={(v) => set('soil_sbc_kn_m2', Number.isFinite(v) && v >= 50 ? v : null)}
                 info="From a soil test report. Without one we assume the weakest common soil and size the footings for it; the foundation is marked 'confirm with a soil test'." />
-            </div>
+              </div>
+            </details>
           </div>
         )}
 
@@ -583,7 +589,6 @@ function Review({ understood, waitlist, brief, houseId, onEdit, onNext }: {
           </>
         )}
       </div>
-      <p className="mt-4 tabular-nums text-xs text-muted">House {houseId}</p>
     </section>
   );
 }
