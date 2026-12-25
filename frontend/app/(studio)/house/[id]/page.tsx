@@ -41,29 +41,29 @@ export default function HouseViewerPage() {
           </Link>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="tabular-nums text-base text-ink">House {twin.house_id}</h1>
+              <h1 className="text-lg font-semibold text-ink">Your {lenShort(plot_width_ft, u)}×{lenShort(plot_depth_ft, u)} home</h1>
               <StatusBadge status={twin.status} />
             </div>
             <p className="tabular-nums text-xs text-muted">
-              {lenShort(plot_width_ft, u)}×{lenShort(plot_depth_ft, u)} plot • {floors === 1 ? 'G' : `G+${floors - 1}`} • {String(twin.metadata?.city ?? 'mumbai').replace(/^./, (c) => c.toUpperCase())}
+              {floors === 1 ? 'Ground floor only' : `${floors} floors`} • {String(twin.metadata?.city ?? 'mumbai').replace(/^./, (c) => c.toUpperCase())}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2.5">
           <SaveHouseButton houseId={twin.house_id} />
           <Link
-            href={`/house/${twin.house_id}/boq`}
-            className="flex items-center gap-1.5 rounded-lg border border-line bg-paper2/60 px-3 py-1.5 tabular-nums text-xs text-ink transition hover:bg-line"
+            href={`/house/${twin.house_id}/review`}
+            className="flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-card px-4 text-sm text-ink transition hover:bg-paper2"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-terra" aria-hidden />
-            Cost estimate
+            <ShieldCheck className="h-4 w-4 text-gold-dark" aria-hidden />
+            Checks & review
           </Link>
           <Link
-            href={`/house/${twin.house_id}/review`}
-            className="flex items-center gap-1.5 rounded-full bg-terra px-3.5 py-1.5 tabular-nums text-xs font-semibold text-white shadow-sm transition hover:bg-terra"
+            href={`/house/${twin.house_id}/boq`}
+            className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-terra px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-terra-dark"
           >
-            <ShieldCheck className="h-3.5 w-3.5 text-gold-dark" aria-hidden />
-            Checks & review
+            <FileSpreadsheet className="h-4 w-4" aria-hidden />
+            See the cost
           </Link>
         </div>
       </div>

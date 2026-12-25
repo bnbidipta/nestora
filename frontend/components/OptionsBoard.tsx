@@ -85,7 +85,17 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
     }
     startOptions(houseId)
       .then((r) => { setRes(r); track('options_shown', { ms: Date.now() - started }); })
-      .catch((e) => setError(e.message))
+      .catch(async (e) => {
+        // a second start that raced the first (a remount, a double tap) is refused as a conflict: show what the
+        // house has instead of an error
+        if (e instanceof ApiError && e.status === 409) {
+          try {
+            const p = await optionsProgress(houseId);
+            if (p.options.length) { setRes((r) => r ?? ({ success: true, status: p.search?.status ?? 'match', ...p } as OptionsResponse)); return; }
+          } catch { /* fall through to the message */ }
+        }
+        setError(e.message);
+      })
       .finally(() => setBusy(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [houseId]);

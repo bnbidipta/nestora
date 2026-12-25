@@ -19,6 +19,15 @@ from backend.app.services.engines import acoustics, climate, finishes, furniture
 from backend.app.services.judge import required_pump_head_m
 from backend.app.services.names import display
 
+
+def inr(n: float) -> str:
+    """Rupees in Indian digit grouping, as the cost page shows them: 2185495 -> ₹21,85,495."""
+    d = str(round(n))
+    head, tail = d[:-3], d[-3:]
+    while len(head) > 2:
+        tail, head = head[-2:] + "," + tail, head[:-2]
+    return "₹" + (head + "," + tail if head else tail)
+
 FT = pack.FT
 SQFT = FT * FT
 MAX_GRID_M = 4.5          # target column spacing
@@ -291,8 +300,8 @@ def apply(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], engines: bool = T
          "reason": "As requested." if cand["strategy"]["parking"] == brief.parking else "A car stall (2.5 × 5 m) doesn't fit beside the essential rooms on this plot."},
         {"field": "style", "value": st["name"], "source": "taste" if brief.styles else "default", "reason": st["mumbai"]},
         {"field": "foundation", "value": twin.structure.foundation.type, "source": "derived", "reason": twin.structure.foundation.reason},
-        {"field": "budget", "value": f"₹{exp['total']:,.0f} ({brief.tier})", "source": "rates",
-         "reason": f"Rates as of {boq['rates_as_of']}, unverified, excl. GST. Your budget ₹{brief.budget_inr:,.0f}."},
+        {"field": "budget", "value": f"{inr(exp['total'])} ({brief.tier})", "source": "rates",
+         "reason": f"Rates as of {boq['rates_as_of']}, unverified, excl. GST. Your budget {inr(brief.budget_inr)}."},
     ]
     people = brief.adults + brief.elders + brief.kids + (1 if brief.help_room else 0)
     daily = people * 135  # litres per person per day, IS 1172 / NBC Part 9 (unverified)
@@ -372,11 +381,11 @@ def run_engines(twin: HouseTwin, brief: Brief, st: Dict[str, Any], boq: Dict[str
         if cheaper:
             t = cheaper[-1]
             sug.append({"kind": "budget", "title": f"Switch to {t} finishes to fit the budget",
-                        "detail": f"Expected cost ₹{exp:,.0f} is over your ₹{brief.budget_inr:,.0f}. {t.title()} finishes bring it to ₹{tiers[t]['expected']['total']:,.0f}.",
+                        "detail": f"Expected cost {inr(exp)} is over your {inr(brief.budget_inr)}. {t.title()} finishes bring it to {inr(tiers[t]['expected']['total'])}.",
                         "auto_applied": False})
         else:
             sug.append({"kind": "budget", "title": "Over budget at every finish level",
-                        "detail": f"Even economy finishes cost about ₹{tiers['economy']['expected']['total']:,.0f}. Consider one floor less, or phase the top floor.",
+                        "detail": f"Even economy finishes cost about {inr(tiers['economy']['expected']['total'])}. Consider one floor less, or phase the top floor.",
                         "auto_applied": False})
     for w in twin.materials.get("warnings", []):
         sug.append({"kind": "material", "title": "Material warning", "detail": w, "auto_applied": False})

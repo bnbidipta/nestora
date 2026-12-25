@@ -76,7 +76,7 @@ export default function PhotoRender({ twin, canEdit, onUpdate }: { twin: HouseTw
       ) : canEdit ? (
         <>
           <span className="flex-1">See this exact design as a photo: walls, roof and windows from your 3D model.</span>
-          <button type="button" onClick={make} disabled={busy} className="rounded-full bg-terra px-4 py-2 text-sm font-semibold text-white hover:bg-terra-dark disabled:opacity-60">
+          <button type="button" onClick={make} disabled={busy} className="min-h-[44px] rounded-full border border-terra px-4 text-sm font-semibold text-terra hover:bg-terra/10 disabled:opacity-60">
             {busy ? 'Starting…' : 'Make a photoreal picture'}
           </button>
         </>

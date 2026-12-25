@@ -24,7 +24,7 @@ export default function Page() {
           <ArrowLeft className="h-4 w-4" aria-hidden />
           Back to viewer
         </Link>
-        <h1 className="tabular-nums text-xs text-muted">Cost estimate • House {houseId}</h1>
+        <h1 className="text-lg font-semibold text-ink">Cost estimate</h1>
       </div>
       <Disclaimer className="mb-6" />
       <BOQTable twin={twin} />
