@@ -193,14 +193,6 @@ class HouseTwinRepository:
         with _rest() as c:
             c.post("/waitlist", json={k: v for k, v in row.items() if v is not None}).raise_for_status()
 
-    @classmethod
-    def list_all(cls) -> List[str]:
-        if not USE_SUPABASE:
-            with _LOCK:
-                return [f[:-5] for f in os.listdir(STORAGE_DIR) if f.endswith(".json")]
-        with _rest() as c:
-            return [r["id"] for r in c.get("/houses", params={"select": "id"}).raise_for_status().json()]
-
     # ---- file backend ---------------------------------------------------------
 
     @classmethod
