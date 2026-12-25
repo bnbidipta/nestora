@@ -244,7 +244,7 @@ export default function HorizontalLanding({ variant = 'v1' }: { variant?: 'v1' |
               </ol>
             </div>
             {v2 ? (
-              <div className="relative min-h-0 overflow-hidden rounded-3xl bg-[#F2EDE4]">
+              <div className="relative min-h-0 overflow-hidden rounded-3xl bg-paper2">
                 <PlotHouse3D plotW={plot.w} plotD={plot.d} progress={step / (BUILD_STEPS.length - 1)} className="absolute inset-0" />
                 <ol className="absolute left-4 top-4 space-y-1 text-xs">
                   {BUILD_STEPS.map((s, k) => (
@@ -293,7 +293,7 @@ export default function HorizontalLanding({ variant = 'v1' }: { variant?: 'v1' |
               {[['4', 'designs for every family'], ['53', 'architectural styles'], ['3D', 'walk-through of every room'], ['₹', 'cost estimate in lakh, by finish']].map(([n, t], k) => (
                 <Reveal key={t} on={cur === 4} delay={0.1 + k * 0.1}>
                   <p className="font-display text-7xl md:text-8xl" style={{ color: C.gold }}>{n}</p>
-                  <p className="mt-2 max-w-[14rem] text-base text-[#F4EFE6]/85">{t}</p>
+                  <p className="mt-2 max-w-[14rem] text-base text-paper/85">{t}</p>
                 </Reveal>
               ))}
             </div>
@@ -339,10 +339,11 @@ export default function HorizontalLanding({ variant = 'v1' }: { variant?: 'v1' |
 
       {/* progress and arrows */}
       <div className={`fixed inset-x-0 bottom-0 z-30 flex items-center gap-4 px-5 pb-5 md:px-10 ${(v2 ? [3, 4] : [0, 3, 4]).includes(cur) ? 'text-white' : ''}`}>
-        <button type="button" onClick={() => go(cur - 1)} disabled={cur === 0} aria-label="Previous" className="rounded-full border border-current p-2 disabled:opacity-30"><ArrowLeft className="h-4 w-4" /></button>
+        <button type="button" onClick={() => go(cur - 1)} disabled={cur === 0} aria-label="Previous" className="flex h-11 w-11 items-center justify-center rounded-full border border-current disabled:opacity-30"><ArrowLeft className="h-4 w-4" /></button>
         <div className="h-px flex-1 bg-current/30 relative"><div className="absolute inset-y-0 left-0 bg-current transition-all duration-500" style={{ width: `${((cur + 1) / SCENES.length) * 100}%`, height: 2, top: -0.5 }} /></div>
+        {cur === 0 && <span className="text-xs md:hidden" aria-hidden>Swipe →</span>}
         <span className="text-xs font-medium tabular-nums tracking-[0.2em]">{String(cur + 1).padStart(2, '0')} / {String(SCENES.length).padStart(2, '0')}</span>
-        <button type="button" onClick={() => go(cur + 1)} disabled={cur === SCENES.length - 1} aria-label="Next" className="rounded-full border border-current p-2 disabled:opacity-30"><ArrowRight className="h-4 w-4" /></button>
+        <button type="button" onClick={() => go(cur + 1)} disabled={cur === SCENES.length - 1} aria-label="Next" className="flex h-11 w-11 items-center justify-center rounded-full border border-current disabled:opacity-30"><ArrowRight className="h-4 w-4" /></button>
       </div>
     </div>
   );
