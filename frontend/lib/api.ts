@@ -83,7 +83,7 @@ export async function createHouse(data: object = {}): Promise<string> {
 }
 
 export async function getHouse(houseId: string): Promise<HouseTwin> {
-  const json = await call<{ success: boolean; data: HouseTwin }>(`/api/v1/house/${houseId}`);
+  const json = await call<{ success: boolean; data: HouseTwin }>(`/api/v1/house/${houseId}`, {}, houseId);
   return json.data;
 }
 
@@ -280,7 +280,7 @@ export const castVote = (houseId: string, body: { token: string; voter: string; 
 export const ownerVotes = (houseId: string) =>
   call<{ tally: Record<string, string[]>; people: number }>(`/api/v1/house/${houseId}/votes`, {}, houseId);
 export const listVersions = (houseId: string) =>
-  call<{ versions: { n: number; note: string; at: number }[] }>(`/api/v1/house/${houseId}/versions`);
+  call<{ versions: { n: number; note: string; at: number }[] }>(`/api/v1/house/${houseId}/versions`, {}, houseId);
 export const restoreVersion = (houseId: string, n: number) =>
   call<{ status: string }>(`/api/v1/house/${houseId}/versions/${n}/restore`, { method: 'POST' }, houseId);
 
