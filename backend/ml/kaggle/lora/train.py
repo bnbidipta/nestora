@@ -35,6 +35,10 @@ STYLE = open(os.path.join(DATA, "style.txt")).read().strip()
 TRIGGER = "nstr" + STYLE.replace("_", "")
 OUT = "/kaggle/working"
 LORA_DIR = os.path.join(OUT, "lora")
+# mode.txt in the dataset: "lora" (default: text-to-image LoRA on the style's photos) or "ref" (no training: 2 of
+# the style's photos are given to the renderer as extra reference images beside the 3D snapshot)
+_mp = os.path.join(DATA, "mode.txt")
+MODE = open(_mp).read().strip() if os.path.exists(_mp) else "lora"
 
 # ---- train: fp16 transformer on T4 #0 (same weights the renderer uses: a 4-bit-trained LoRA added noise on fp16),
 # the Qwen text encoder on T4 #1 while captions are encoded (both at once don't fit one 15 GB T4) --------------------
@@ -43,11 +47,13 @@ src = src.replace("offload_models(text_encoding_pipeline, device=accelerator.dev
 src = src.replace("prompt_embeds_cache[idx] = prompt_embeds[i : i + 1]", "prompt_embeds_cache[idx] = prompt_embeds[i : i + 1].to(accelerator.device)")
 src = src.replace("text_ids_cache[idx] = text_ids[i : i + 1]", "text_ids_cache[idx] = text_ids[i : i + 1].to(accelerator.device)")
 assert src.count('device="cuda:1"') >= 1 and ".to(accelerator.device)" in src, "training script changed upstream"
+
 open(os.path.join(OUT, "train_klein.py"), "w", encoding="utf-8").write(src)
 prev = glob.glob(f"/kaggle/input/**/{STYLE}.safetensors", recursive=True)  # attached weights: re-run only the gate
-r = subprocess.CompletedProcess([], 0) if prev else subprocess.run([sys.executable, os.path.join(OUT, "train_klein.py"),
+r = subprocess.CompletedProcess([], 0) if prev or MODE == "ref" else subprocess.run([sys.executable, os.path.join(OUT, "train_klein.py"),
                     "--pretrained_model_name_or_path", BASE,
-                    "--dataset_name", os.path.join(DATA, "img"), "--image_column", "image", "--caption_column", "text",
+                    "--dataset_name", os.path.join(DATA, "img"),
+                    "--image_column", "image", "--caption_column", "text",
                     "--instance_prompt", f"a photo of a {TRIGGER} house", "--output_dir", LORA_DIR,
                     "--mixed_precision", "fp16", "--resolution", str(RES), "--train_batch_size", "1",
                     "--gradient_accumulation_steps", "1", "--gradient_checkpointing", "--cache_latents", "--offload",
@@ -59,12 +65,15 @@ r = subprocess.CompletedProcess([], 0) if prev else subprocess.run([sys.executab
 train_min = (time.time() - T0) / 60
 weights = prev or glob.glob(os.path.join(LORA_DIR, "*.safetensors"))
 metrics = {"base": BASE, "style": STYLE, "trigger": TRIGGER, "quant": "fp16", "steps": STEPS, "rank": RANK, "lr": LR, "resolution": RES,
-           "train_exit": r.returncode, "train_minutes": round(train_min, 1)}
-if r.returncode or not weights:
+           "train_exit": r.returncode, "train_minutes": round(train_min, 1), "mode": MODE}
+if MODE == "ref":
+    weights = ["(none: reference images)"]
+elif r.returncode or not weights:
     json.dump(metrics, open(os.path.join(OUT, "metrics.json"), "w"), indent=1)
     raise SystemExit(f"training failed (exit {r.returncode})")
 import shutil  # noqa: E402
-shutil.copy(weights[0], os.path.join(OUT, f"{STYLE}.safetensors"))
+if MODE != "ref":
+    shutil.copy(weights[0], os.path.join(OUT, f"{STYLE}.safetensors"))
 
 # ---- gate ---------------------------------------------------------------------------------------------------------------
 import cv2  # noqa: E402
@@ -110,15 +119,15 @@ os.makedirs(os.path.join(OUT, "samples"), exist_ok=True)
 renders = {}  # (house, with_lora) -> image
 
 
-def render_all(tag, prefix):
+def render_all(tag, prefix, refs=()):
     # the houses' own look prompts name other styles (laterite Kerala, etc.), which would fight the LoRA: the gate asks
     # only for "the same house, real" with and without the style
     for h in houses:
         hid = os.path.basename(h)
         g = Image.open(os.path.join(h, "guide.png")).convert("RGB").resize((W, H))
         own = os.path.join(h, "prompt.txt")  # the design's own photo prompt (backend photo.prompt_for), as in production
-        p = KEEP + prefix + (open(own, encoding="utf-8").read() if os.path.exists(own) else "")
-        img = pipe(prompt=p, image=g, height=H, width=W, **SAMPLE,
+        p = prefix if refs else KEEP + prefix + (open(own, encoding="utf-8").read() if os.path.exists(own) else "")
+        img = pipe(prompt=p, image=[g, *refs] if refs else g, height=H, width=W, **SAMPLE,
                    generator=torch.Generator("cuda").manual_seed(7)).images[0]
         img.save(os.path.join(OUT, "samples", f"{hid}_{tag}.jpg"), quality=90)
         renders[(hid, tag)] = img
@@ -126,13 +135,29 @@ def render_all(tag, prefix):
 
 SCALES = (1.0, 1.6)  # the reference image pulls hard towards the render's own materials; a stronger LoRA may be needed
 render_all("base", "")
-pipe.load_lora_weights(os.path.join(OUT, f"{STYLE}.safetensors"), adapter_name="style")
-for sc in SCALES:
-    pipe.set_adapters(["style"], adapter_weights=[sc])
-    render_all(f"lora{sc}", f"A {TRIGGER} house. ")
-pipe.set_adapters(["style"], adapter_weights=[1.0])
-free = pipe(prompt=f"a photo of a {TRIGGER} house, street view, daylight", height=768, width=1024, **SAMPLE,
-            generator=torch.Generator("cuda").manual_seed(3)).images[0]  # no reference: what the LoRA learnt on its own
+if MODE == "ref":  # the style shown, not trained: two of its photos as extra references (the "lora1.0" slot below)
+    SCALES = (1.0,)
+    # material samples, not whole houses: a whole reference house gets pasted into the scene beside ours (seen on
+    # Georgian); the middle of a facade photo is wall, windows and trim
+    def _swatch(im):
+        w, h = im.size
+        return im.crop((int(w * 0.3), int(h * 0.3), int(w * 0.7), int(h * 0.7))).resize((512, 512))
+    refs = [_swatch(Image.open(x).convert("RGB")) for x in sorted(glob.glob(os.path.join(DATA, "img", "*.jpg")))[-2:]]  # not the judge's 4
+    render_all("lora1.0", f"Turn the 3D render in image 1 into a real photograph of the same house, built in the "
+                          f"{STYLE.replace('_', ' ')} style. Images 2 and 3 are close-ups of that style's walls: use their "
+                          "wall material, colours, window frames and trim on the house. Keep the building of image 1 exactly: "
+                          "its shape, roof form, floors, and every window and door in the same place and size. Nothing else "
+                          "from images 2 and 3 enters the scene. "
+                          "Photorealistic, golden hour, garden in front.", refs)
+    free = renders[(os.path.basename(houses[0]), "lora1.0")]
+else:
+    pipe.load_lora_weights(os.path.join(OUT, f"{STYLE}.safetensors"), adapter_name="style")
+    for sc in SCALES:
+        pipe.set_adapters(["style"], adapter_weights=[sc])
+        render_all(f"lora{sc}", f"A {TRIGGER} house. ")
+    pipe.set_adapters(["style"], adapter_weights=[1.0])
+    free = pipe(prompt=f"a photo of a {TRIGGER} house, street view, daylight", height=768, width=1024, **SAMPLE,
+                generator=torch.Generator("cuda").manual_seed(3)).images[0]  # no reference: what the LoRA learnt on its own
 free.save(os.path.join(OUT, "samples", "free_lora.jpg"), quality=90)
 del pipe
 torch.cuda.empty_cache()
