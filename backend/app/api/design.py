@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.models.brief import Brief
 from backend.app.models.twin import HouseTwin
-from backend.app.services import derive, generator, llm, orchestrator, pack, photo, requirements, traditions, solver, telemetry
+from backend.app.services import derive, generator, jobs, llm, orchestrator, pack, photo, requirements, traditions, solver, telemetry
 from backend.app.api import swipe
 from backend.app.services.access import rate_limit, require_edit
 from backend.app.services.judge import JudgeService
@@ -440,6 +440,9 @@ def request_photo(house_id: str, body: PhotoIn, bg: BackgroundTasks, _u: Optiona
         HouseTwinRepository.save(twin)
     finally:
         lock.release()
+    if os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):  # nothing runs after the response on Lambda: upload (and paint) now
+        photo.make_photo(house_id, key, png, depth, wins)
+        return {"render": _twin(house_id).metadata.get("render")}
     bg.add_task(photo.make_photo, house_id, key, png, depth, wins)
     return {"render": twin.metadata["render"]}
 
@@ -750,7 +753,10 @@ def start_compare(house_id: str, tasks: BackgroundTasks, seed: Optional[int] = N
         return cur  # already running for this brief: one comparison at a time
     twin.metadata["compare"] = {"status": "running", "brief_revision": twin.metadata.get("brief_revision", 0), "at": time.time()}
     HouseTwinRepository.save(twin)
-    tasks.add_task(orchestrator.compare_run, house_id, seed)
+    if jobs.remote():
+        jobs.send("compare", house_id=house_id, seed=seed)
+    else:
+        tasks.add_task(orchestrator.compare_run, house_id, seed)
     return twin.metadata["compare"]
 
 

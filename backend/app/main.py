@@ -17,8 +17,9 @@ from backend.app.api import house, swipe, design, family
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("nestora_api")
 
-# On Render (production) never fall back to local JSON files: they vanish on every restart.
-if os.environ.get("RENDER") and not (os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_SERVICE_ROLE_KEY")):
+# In production (Render or AWS Lambda) never fall back to local JSON files: they vanish on every restart.
+PROD = bool(os.environ.get("RENDER") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+if PROD and not (os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_SERVICE_ROLE_KEY")):
     raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in production.")
 
 if os.environ.get("SENTRY_DSN"):  # crash reports (free plan); off when unset
@@ -36,7 +37,7 @@ if os.environ.get("SENTRY_DSN"):  # crash reports (free plan); off when unset
             req["url"] = req["url"].split("?")[0]
         return event
     sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], send_default_pii=False, include_local_variables=False, traces_sample_rate=0, before_send=_scrub,
-                    environment=os.environ.get("RENDER", "") and "production" or "development")
+                    environment="production" if PROD else "development")
 
 app = FastAPI(
     title="NESTORA API - Architectural Intelligence Platform",
@@ -103,3 +104,11 @@ app.include_router(house.router)
 app.include_router(swipe.router)
 app.include_router(design.router)
 app.include_router(family.router)
+
+if os.environ.get("NESTORA_WORKER") == "1":  # the Lambda job worker only (no public URL): the adapter posts each async invoke here
+    from backend.app.services import jobs
+
+    @app.post("/events", include_in_schema=False)
+    def run_job(event: dict) -> dict:
+        jobs.run(event)
+        return {"ok": True}

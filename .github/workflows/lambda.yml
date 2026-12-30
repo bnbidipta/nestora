@@ -1,0 +1,34 @@
+# Builds the backend image and points both Lambdas at it. AWS access through GitHub OIDC (no stored keys); the role
+# trusts only this repo's feat/aws and master branches.
+name: backend to AWS Lambda
+on:
+  push:
+    branches: [feat/aws]
+    paths: [backend/**, .github/workflows/lambda.yml]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+concurrency: lambda-deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::321321189253:role/nestora-github-deploy
+          aws-region: ap-south-1
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: build, push, update
+        run: |
+          img=${{ steps.ecr.outputs.registry }}/nestora-api:${GITHUB_SHA::12}
+          docker buildx build --platform linux/amd64 --provenance=false -f backend/Dockerfile -t "$img" --push .
+          for f in nestora-api nestora-worker; do  # skipped until the functions exist (first build)
+            if aws lambda get-function --function-name "$f" --query Configuration.FunctionName --output text >/dev/null 2>&1; then
+              aws lambda update-function-code --function-name "$f" --image-uri "$img" --query LastUpdateStatus --output text
+            fi
+          done
+          echo "image: $img"
