@@ -18,9 +18,22 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 logger = logging.getLogger("nestora_api")
 
 # In production (Render or AWS Lambda) never fall back to local JSON files: they vanish on every restart.
+def config_error(env) -> "str | None":
+    """In production a complete AWS store (NESTORA_TABLE + NESTORA_BODIES) or a complete Supabase one, never a partial
+    AWS config (it would silently write somewhere else)."""
+    if not (env.get("RENDER") or env.get("AWS_LAMBDA_FUNCTION_NAME")):
+        return None
+    aws = [k for k in ("NESTORA_TABLE", "NESTORA_BODIES") if env.get(k)]
+    if aws:
+        return None if len(aws) == 2 else "NESTORA_TABLE and NESTORA_BODIES must both be set."
+    if env.get("SUPABASE_URL") and env.get("SUPABASE_SERVICE_ROLE_KEY"):
+        return None
+    return "Set NESTORA_TABLE + NESTORA_BODIES (AWS) or SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY in production."
+
+
 PROD = bool(os.environ.get("RENDER") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
-if PROD and not (os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_SERVICE_ROLE_KEY")):
-    raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in production.")
+if config_error(os.environ):
+    raise RuntimeError(config_error(os.environ))
 
 if os.environ.get("SENTRY_DSN"):  # crash reports (free plan); off when unset
     import sentry_sdk

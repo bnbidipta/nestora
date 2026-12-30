@@ -1,7 +1,8 @@
 """
 House Twin repository: the single place that persists House Twins.
 
-Two backends, chosen by environment:
+Three backends, chosen by environment:
+- AWS (services/aws_store.py: DynamoDB state + S3 bodies) when NESTORA_TABLE is set.
 - Supabase Postgres (houses / house_versions tables) when SUPABASE_URL and
   SUPABASE_SERVICE_ROLE_KEY are set: production.
 - JSON files under STORAGE_DIR otherwise: tests, the benchmark and offline dev.
@@ -19,6 +20,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from backend.app.models.twin import HouseTwin
+from backend.app.services import aws_store
 
 # NESTORA_STORAGE_DIR lets tests and the benchmark write somewhere other than real-user storage.
 STORAGE_DIR = os.environ.get(
@@ -69,6 +71,11 @@ class HouseTwinRepository:
     def create(cls, twin: HouseTwin, edit_token: Optional[str] = None) -> HouseTwin:
         """First save of a new house. The edit token lets an anonymous creator modify it."""
         hid = cls._sanitize_id(twin.house_id)
+        if aws_store.enabled():
+            aws_store.save(hid, twin.model_dump_json().encode(), twin.status, twin.metadata, None,
+                           edit_token_hash=hash_token(edit_token) if edit_token else None, create=True)
+            twin._rev = 0
+            return twin
         if not USE_SUPABASE:
             if edit_token:  # same access model as Supabase: hash in a sidecar file
                 with open(os.path.join(STORAGE_DIR, f"{hid}.access"), "w", encoding="utf-8") as f:
@@ -88,6 +95,12 @@ class HouseTwinRepository:
         RevisionConflict and saves nothing. A copy that was never read (a new house) saves unconditionally."""
         hid = cls._sanitize_id(twin.house_id)
         expected = twin._rev if expected is None else expected
+        if aws_store.enabled():
+            try:
+                twin._rev = aws_store.save(hid, twin.model_dump_json().encode(), twin.status, twin.metadata, expected)
+            except aws_store.Conflict as c:
+                raise RevisionConflict(hid, c.current)
+            return twin
         if not USE_SUPABASE:
             return cls._file_save(twin, expected)
         payload = json.loads(twin.model_dump_json())
@@ -120,6 +133,13 @@ class HouseTwinRepository:
     @classmethod
     def get(cls, house_id: str) -> Optional[HouseTwin]:
         hid = cls._sanitize_id(house_id)
+        if aws_store.enabled():
+            got = aws_store.get(hid)
+            if got is None:
+                return None
+            t = HouseTwin.model_validate_json(got[0])
+            t._rev = got[1]
+            return t
         if not USE_SUPABASE:
             return cls._file_get(hid)
         with _rest() as c:
@@ -148,6 +168,8 @@ class HouseTwinRepository:
     def get_access(cls, house_id: str) -> Optional[Dict[str, Any]]:
         """{'owner_id', 'edit_token_hash'} for a house, or None in file mode / when missing."""
         hid = cls._sanitize_id(house_id)
+        if aws_store.enabled():
+            return aws_store.get_access(hid)
         if not USE_SUPABASE:
             path = os.path.join(STORAGE_DIR, f"{hid}.access")
             if not os.path.exists(path):
@@ -164,6 +186,8 @@ class HouseTwinRepository:
     def claim(cls, house_id: str, user_id: str) -> None:
         """Attach an anonymous house to a signed-in user and stop it expiring."""
         hid = cls._sanitize_id(house_id)
+        if aws_store.enabled():
+            return aws_store.claim(hid, user_id)
         if not USE_SUPABASE:
             return
         with _rest() as c:
@@ -176,6 +200,8 @@ class HouseTwinRepository:
     @classmethod
     def delete(cls, house_id: str) -> bool:
         hid = cls._sanitize_id(house_id)
+        if aws_store.enabled():
+            return aws_store.delete(hid)
         if not USE_SUPABASE:
             return cls._file_delete(hid)
         with _rest() as c:
@@ -187,11 +213,20 @@ class HouseTwinRepository:
     def add_waitlist(cls, kind: str, email: Optional[str] = None, city: Optional[str] = None,
                      house_id: Optional[str] = None, user_id: Optional[str] = None,
                      topic: Optional[str] = None, message: Optional[str] = None) -> None:
+        row = {"kind": kind, "email": email, "city": city, "house_id": house_id, "user_id": user_id, "topic": topic, "message": message}
+        if aws_store.enabled():
+            return aws_store.add_lead(row)
         if not USE_SUPABASE:
             return  # ponytail: file mode drops leads; dev only
-        row = {"kind": kind, "email": email, "city": city, "house_id": house_id, "user_id": user_id, "topic": topic, "message": message}
         with _rest() as c:
             c.post("/waitlist", json={k: v for k, v in row.items() if v is not None}).raise_for_status()
+
+    @classmethod
+    def queued(cls, kind: str) -> List[str]:
+        """Ids of houses waiting for a batch job: kind "render" (photo) or "sim" (EnergyPlus). AWS store only."""
+        if kind not in ("render", "sim"):
+            raise ValueError(kind)
+        return aws_store.queued(kind)
 
     @classmethod
     def list_all(cls) -> List[str]:
