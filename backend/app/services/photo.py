@@ -122,7 +122,13 @@ def _store() -> Optional[httpx.Client]:
 
 
 def upload(path: str, data: bytes, content_type: str) -> Optional[str]:
-    """Stores a file in the public "renders" bucket; returns its public URL (None in file/dev mode)."""
+    """Stores a file with the renders; returns its public URL (None in file/dev mode). On AWS: the private bucket
+    RENDERS_BUCKET, served by CloudFront at RENDERS_URL. Otherwise Supabase's public "renders" bucket."""
+    bucket = os.environ.get("RENDERS_BUCKET")
+    if bucket:
+        import boto3  # Lambda image and dev only
+        boto3.client("s3").put_object(Bucket=bucket, Key=path, Body=data, ContentType=content_type)
+        return f"{os.environ['RENDERS_URL'].rstrip('/')}/{path}"
     s = _store()
     if not s:
         return None

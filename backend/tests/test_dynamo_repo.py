@@ -161,3 +161,13 @@ def test_rate_limit_falls_back(aws, monkeypatch):
         raise RuntimeError("throttled")
     monkeypatch.setattr(aws_store, "_db", boom)
     access.rate_limit("t", 2)(_req("5.5.5.5"))  # counted in memory, no 500
+
+
+def test_upload(aws, monkeypatch):
+    from backend.app.services import photo
+    boto3.client("s3").create_bucket(Bucket="t-renders", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    monkeypatch.setenv("RENDERS_BUCKET", "t-renders")
+    monkeypatch.setenv("RENDERS_URL", "https://d1.cloudfront.net/")
+    assert photo.upload("h1/k.jpg", b"jpg", "image/jpeg") == "https://d1.cloudfront.net/h1/k.jpg"
+    o = boto3.client("s3").get_object(Bucket="t-renders", Key="h1/k.jpg")
+    assert o["Body"].read() == b"jpg" and o["ContentType"] == "image/jpeg"
