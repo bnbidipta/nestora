@@ -7,7 +7,7 @@ WORKDIR /var/task
 COPY backend/requirements.txt backend/requirements.txt
 # boto3: the API invokes the worker (Lambda image only, so not in requirements.txt)
 RUN pip install --no-cache-dir -r backend/requirements.txt boto3==1.35.99
-COPY backend/app backend/app
+COPY backend backend
 # the filesystem is read-only on Lambda: compile now, and keep any scratch in /tmp
 RUN python -m compileall -q backend /usr/local/lib/python3.12
 ENV PORT=8080 HOME=/tmp NESTORA_STORAGE_DIR=/tmp/houses PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
