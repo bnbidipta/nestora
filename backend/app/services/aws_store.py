@@ -187,3 +187,14 @@ def add_lead(row: Dict[str, Any]) -> None:
     item = {k: {"S": str(v)} for k, v in row.items() if v is not None}
     item.update({"id": {"S": uuid.uuid4().hex}, "created_at": {"N": str(int(time.time()))}})
     _db().put_item(TableName=_t() + "-leads", Item=item)
+
+
+def hit(key: str, ttl: int = 120) -> Optional[int]:
+    """Adds one to a shared counter (rate limiting across Lambda copies); None if the table can't be reached."""
+    try:
+        r = _db().update_item(TableName=_t() + "-hits", Key={"id": {"S": key}}, UpdateExpression="ADD n :one SET expires_at = :e",
+                              ExpressionAttributeValues={":one": {"N": "1"}, ":e": {"N": str(int(time.time()) + ttl)}},
+                              ReturnValues="UPDATED_NEW")
+        return int(r["Attributes"]["n"]["N"])
+    except Exception:  # noqa: BLE001 - the caller falls back to its own count; a limiter must never fail a request
+        return None

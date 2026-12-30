@@ -7,12 +7,14 @@ Who may change a house.
 - In file mode (no Supabase) there is no ownership and everything is allowed (dev only).
 """
 import hmac
+import json
 import os
 from typing import Optional
 
 import httpx
 from fastapi import Header, HTTPException
 
+from backend.app.services import aws_store
 from backend.app.services.repository import HouseTwinRepository, hash_token
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
@@ -60,8 +62,21 @@ def require_edit(
     raise HTTPException(status_code=403, detail="You don't have access to this house.")
 
 
-# ponytail: in-memory per-IP sliding window, per process. Move to Redis/Upstash if we run several instances.
+# Per-IP limits: shared in DynamoDB on AWS; an in-memory sliding window per process elsewhere (and as the fallback).
 _HITS: dict = {}
+
+
+def client_ip(request) -> str:
+    """The caller's address. On Lambda, the Function URL's own source IP (the adapter's request-context header);
+    X-Forwarded-For there is whatever the client sent. Elsewhere the last X-Forwarded-For entry, which our host's
+    proxy appended (earlier entries are client-supplied)."""
+    ctx = request.headers.get("x-amzn-request-context")
+    if ctx and os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        try:
+            return str(json.loads(ctx)["http"]["sourceIp"])
+        except (ValueError, KeyError, TypeError):
+            pass
+    return (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[-1].strip()
 
 
 def rate_limit(bucket: str, per_minute: int):
@@ -72,9 +87,14 @@ def rate_limit(bucket: str, per_minute: int):
     def dep(request: Request) -> None:
         if os.environ.get("NESTORA_RATE_LIMIT") == "off":  # tests and offline batch jobs
             return
-        # the last X-Forwarded-For entry is the one our host's proxy appended; earlier entries are client-supplied
-        ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[-1].strip()
+        ip = client_ip(request)
         now = time.time()
+        if aws_store.enabled():  # one count across every Lambda copy, per minute
+            n = aws_store.hit(f"{bucket}#{ip}#{int(now // 60)}")
+            if n is not None:
+                if n > per_minute:
+                    raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute.")
+                return
         hits = [t for t in _HITS.get((bucket, ip), []) if now - t < 60]
         if len(hits) >= per_minute:
             raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute.")

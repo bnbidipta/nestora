@@ -124,3 +124,40 @@ def test_guard_partial_config():
     assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f", "NESTORA_TABLE": "t", "NESTORA_BODIES": "b"}) is None
     assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f", "NESTORA_TABLE": "t"})  # partial AWS fails even with Supabase set
     assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f", "NESTORA_TABLE": "t", "SUPABASE_URL": "u", "SUPABASE_SERVICE_ROLE_KEY": "k"})
+
+
+def _req(ip, ctx=None):
+    from starlette.requests import Request
+    h = [(b"x-forwarded-for", ip.encode())] + ([(b"x-amzn-request-context", ctx.encode())] if ctx else [])
+    return Request({"type": "http", "headers": h, "client": ("127.0.0.1", 1)})
+
+
+def test_rate_limit(aws, monkeypatch):
+    from fastapi import HTTPException
+    from backend.app.services import access
+    monkeypatch.delenv("NESTORA_RATE_LIMIT", raising=False)
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "nestora-api")
+    access._HITS.clear()
+    now = [1000.0 * 60]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    dep = access.rate_limit("t", 2)
+    ctx = '{"http": {"sourceIp": "1.2.3.4"}}'
+    dep(_req("9.9.9.1", ctx))
+    access._HITS.clear()  # another Lambda copy: the shared count still holds
+    dep(_req("9.9.9.2", ctx))  # a forged X-Forwarded-For doesn't make a new client
+    with pytest.raises(HTTPException) as e:
+        dep(_req("9.9.9.3", ctx))
+    assert e.value.status_code == 429
+    now[0] += 60
+    dep(_req("9.9.9.4", ctx))  # a new minute
+
+
+def test_rate_limit_falls_back(aws, monkeypatch):
+    from backend.app.services import access, aws_store
+    monkeypatch.delenv("NESTORA_RATE_LIMIT", raising=False)
+    access._HITS.clear()
+
+    def boom(*a, **k):
+        raise RuntimeError("throttled")
+    monkeypatch.setattr(aws_store, "_db", boom)
+    access.rate_limit("t", 2)(_req("5.5.5.5"))  # counted in memory, no 500
