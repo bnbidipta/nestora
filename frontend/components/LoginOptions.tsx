@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { signIn, usesCognito } from '@/lib/auth';
 
 /** Google first; email sign-in link as a small fallback. `next` is the in-site address to return to. */
 export default function LoginOptions({ next }: { next: string }) {
@@ -9,24 +9,23 @@ export default function LoginOptions({ next }: { next: string }) {
   const [useEmail, setUseEmail] = useState(false);
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
-  const back = () => `${window.location.origin}/login?next=${encodeURIComponent(next)}`;
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     setState('sending');
     setError(null);
-    const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: back() } });
-    if (error) { setError(error.message); setState('idle'); } else setState('sent');
+    const error = await signIn(next, 'email', email);
+    if (error) { setError(error); setState('idle'); } else setState('sent');
   };
 
   return (
     <div>
-      <button type="button" onClick={() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: back() } })}
+      <button type="button" onClick={() => void signIn(next, 'google')}
         className="w-full rounded-full bg-terra px-4 py-3 text-sm font-semibold text-white hover:bg-terra-dark">
         Continue with Google
       </button>
       {!useEmail ? (
-        <button type="button" onClick={() => setUseEmail(true)} className="mt-3 w-full text-center text-xs text-muted underline">
+        <button type="button" onClick={() => (usesCognito ? void signIn(next, 'email') : setUseEmail(true))} className="mt-3 w-full text-center text-xs text-muted underline">
           No Google account? Use email
         </button>
       ) : state === 'sent' ? (

@@ -6,7 +6,7 @@ import { Box, ChevronRight, Home, Copy, Download, FlipHorizontal, Info, Layers, 
 import { LayerMode, Legend, Overlay, RoomDetail, SunPath, roomFill } from '@/components/ModeLayers';
 import { HouseTwin, getJudge, builtUpSqft } from '@/lib/twin';
 import { canEditLocally, downloadFile, dxfUrl, editHouse, getHouse } from '@/lib/api';
-import { supabase } from '@/lib/supabase';
+import { hasSession } from '@/lib/auth';
 import { track } from '@/lib/analytics';
 import { area, len, lenShort, loadRegional, plotArea, useLengthUnit } from '@/lib/units';
 import { FILL, fitLabel, roomName } from '@/lib/rooms';
@@ -59,7 +59,7 @@ export default function Viewer({ twin: initial }: { twin: HouseTwin }) {
 
   useEffect(() => {
     // Editable by the creating browser (edit token) or a signed-in owner; the API enforces it either way.
-    supabase.auth.getSession().then(({ data }) => setCanEdit(canEditLocally(twin.house_id) || !!data.session));
+    hasSession().then((s) => setCanEdit(canEditLocally(twin.house_id) || s));
   }, [twin.house_id]);
 
   const md = twin.metadata ?? {};

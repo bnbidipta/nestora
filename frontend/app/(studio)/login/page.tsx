@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
+import { onSignedIn } from '@/lib/auth';
 import LoginOptions from '@/components/LoginOptions';
 
 /** Only allow redirects back into this site. */
@@ -11,13 +11,8 @@ const safeNext = (next: string | null) => (next && next.startsWith('/') && !next
 function LoginForm() {
   const router = useRouter();
   const next = safeNext(useSearchParams().get('next'));
-  // Arriving back from the magic link: supabase-js reads the session from the URL.
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) router.replace(next);
-    });
-    return () => data.subscription.unsubscribe();
-  }, [next, router]);
+  // Arriving back from a Supabase magic link (Cognito comes back through /auth/callback).
+  useEffect(() => onSignedIn(() => router.replace(next)), [next, router]);
 
   return (
     <div className="mx-auto max-w-sm py-16">
