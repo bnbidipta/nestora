@@ -171,3 +171,16 @@ def test_upload(aws, monkeypatch):
     assert photo.upload("h1/k.jpg", b"jpg", "image/jpeg") == "https://d1.cloudfront.net/h1/k.jpg"
     o = boto3.client("s3").get_object(Bucket="t-renders", Key="h1/k.jpg")
     assert o["Body"].read() == b"jpg" and o["ContentType"] == "image/jpeg"
+
+
+def test_render_link(aws, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+    boto3.client("s3").create_bucket(Bucket="t-renders", CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    boto3.client("s3").put_object(Bucket="t-renders", Key="h1/k.jpg", Body=b"jpg")
+    monkeypatch.setenv("RENDERS_BUCKET", "t-renders")
+    c = TestClient(app)
+    r = c.get("/renders/h1/k.jpg", follow_redirects=False)
+    assert r.status_code == 302 and "t-renders" in r.headers["location"] and "Signature" in r.headers["location"]
+    assert c.get("/renders/../x", follow_redirects=False).status_code == 404
+    assert c.get("/renders/h1/a%2Fb.jpg", follow_redirects=False).status_code == 404

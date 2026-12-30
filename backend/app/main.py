@@ -125,3 +125,17 @@ if os.environ.get("NESTORA_WORKER") == "1":  # the Lambda job worker only (no pu
     def run_job(event: dict) -> dict:
         jobs.run(event)
         return {"ok": True}
+
+
+@app.get("/renders/{house}/{name}", include_in_schema=False)
+def render_link(house: str, name: str):
+    """A render in the private RENDERS_BUCKET (AWS): redirects to a signed S3 link valid for an hour.
+    ponytail: stands in for CloudFront until the account may create distributions; then RENDERS_URL points there."""
+    import re
+    from fastapi.responses import RedirectResponse
+    bucket = os.environ.get("RENDERS_BUCKET")
+    if not bucket or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", house) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name) or ".." in name:
+        return JSONResponse(status_code=404, content={"detail": "Not found."})
+    import boto3
+    url = boto3.client("s3").generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": f"{house}/{name}"}, ExpiresIn=3600)
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=3000"})
