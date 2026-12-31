@@ -16,7 +16,6 @@ import random
 import threading
 from typing import Any, Dict, List, Optional
 
-from ortools.sat.python import cp_model
 
 from backend.app.models.brief import Brief
 from backend.app.services import generator, pack
@@ -284,6 +283,7 @@ def _solve(brief: Brief, strat: Dict[str, Any], rng: random.Random, hint: Option
     """private: True/False as asked; None = no privacy rule at all (last resort). A guaranteed plan for one strategy, near the generator candidate `hint` (its positions) when given.
     Floors are solved bottom-up: the stair/lift position is chosen on the first floor and fixed above, and each
     upper floor sees the wet rooms below it, so bathrooms can stack."""
+    from ortools.sat.python import cp_model  # here, not at the top: ortools pulls in pandas (~5 s of cold start)
     W_m, D_m = brief.plot_width_ft * pack.FT, brief.plot_depth_ft * pack.FT
     r = pack.for_brief(brief)
     env = pack.envelope(W_m, D_m, r)
