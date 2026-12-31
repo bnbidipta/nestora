@@ -79,17 +79,20 @@ export default function PlotHouse3D({ plotW, plotD, progress, floors = 2, car = 
     const lawn = new THREE.Mesh(new THREE.PlaneGeometry(R * 12, R * 12), new THREE.MeshStandardMaterial({ color: '#C7D3AE', roughness: 1 }));
     lawn.rotation.x = -Math.PI / 2;
     lawn.position.y = -0.56;
-    let angle = 0.7, raf = 0, visible = true, geos: THREE.BufferGeometry[] = [];
+    let angle = 0.7, raf = 0, visible = true, geos: THREE.BufferGeometry[] = [], built: number | null = null;
     const scene = new THREE.Scene();
 
     const frame = () => {
-      scene.clear();
-      geos.forEach((g) => g.dispose());
-      scene.add(new THREE.HemisphereLight(0xffffff, 0xb9ad98, 1.1), sun, lawn, soil);
       const p = prog.current;
       // 0..0.15 empty plot; then the house rises layer by layer; the roof terrace completes at 1
       const top = p >= 0.999 ? Infinity : p < 0.15 ? -1 : ((p - 0.15) / 0.85) * house.roofTop;
-      geos = addHouse(scene, house, P, mats.byKind, { topShown: top });
+      if (top !== built) {  // rebuild only when the shown height changes, never per frame (that froze typing)
+        scene.clear();
+        geos.forEach((g) => g.dispose());
+        scene.add(new THREE.HemisphereLight(0xffffff, 0xb9ad98, 1.1), sun, lawn, soil);
+        geos = addHouse(scene, house, P, mats.byKind, { topShown: top });
+        built = top;
+      }
       camera.position.set(Math.sin(angle) * R, R * 0.55, Math.cos(angle) * R);
       camera.lookAt(0, house.roofTop * 0.4, 0);
       renderer.render(scene, camera);
