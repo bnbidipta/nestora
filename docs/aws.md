@@ -13,7 +13,7 @@ credits (plan ends 2027-06-19: upgrade to the paid plan before then, or AWS clos
 | House bodies | S3 `nestora-bodies-321321189253` (private) | one object per save; tag `anon=1` expires after 8 days |
 | Renders | S3 `nestora-renders-321321189253` (private) | served by the API's `/renders/...` signed links until CloudFront is allowed (needs AWS account verification) |
 | Sign-in | Cognito pool `nestora-users` (ap-south-1_A6kg0cHB8), domain `nestora-auth`, client `nestora-web` | Managed Login: Google + email code; owners are verified emails |
-| Deploy | IAM OIDC provider + role `nestora-github-deploy` | trusts `repo:bnbidipta@147019418/nestora@1464361488:ref:refs/heads/{feat/aws,master}` |
+| Deploy | IAM OIDC provider + role `nestora-github-deploy` | trusts `repo:bnbidipta@147019418/nestora@1464361488:ref:refs/heads/master` |
 | Batch jobs | IAM role `nestora-github-jobs` (OIDC, master only) | `photos.yml`, `simulate.yml`: the tables and buckets above |
 | Runtime role | IAM `nestora-lambda` | logs, invoke the worker, the tables and buckets above |
 | Keep-warm | EventBridge schedule `nestora-api-warm` (every 5 min) + role `nestora-scheduler` (may invoke `nestora-api` only) | keeps one API copy warm; the ping gets a harmless 404 from `/events` |

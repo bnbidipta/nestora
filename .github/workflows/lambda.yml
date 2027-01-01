@@ -1,5 +1,5 @@
 # Builds the backend image and points both Lambdas at it. AWS access through GitHub OIDC (no stored keys); the role
-# trusts only this repo's feat/aws and master branches.
+# trusts only this repo's master branch.
 name: backend to AWS Lambda
 on:
   push:
