@@ -6,8 +6,8 @@ import subprocess
 import sys
 
 POOL, CLIENT = "ap-south-1_A6kg0cHB8", "7q4oskmm863mhek1hbjek122tv"
-CALLBACKS = ["https://feat-aws.d3fsaldd3ah2i4.amplifyapp.com/auth/callback", "http://localhost:3000/auth/callback"]
-LOGOUTS = ["https://feat-aws.d3fsaldd3ah2i4.amplifyapp.com/", "http://localhost:3000/"]
+CALLBACKS = ["https://nestora-studio.vercel.app/auth/callback", "https://feat-aws.d3fsaldd3ah2i4.amplifyapp.com/auth/callback", "http://localhost:3000/auth/callback"]
+LOGOUTS = ["https://nestora-studio.vercel.app/", "https://feat-aws.d3fsaldd3ah2i4.amplifyapp.com/", "http://localhost:3000/"]
 
 env = {}
 with open(os.path.join("backend", ".env"), encoding="utf-8") as f:
