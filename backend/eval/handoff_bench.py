@@ -16,7 +16,7 @@ import time
 
 os.environ["NESTORA_STORAGE_DIR"] = tempfile.mkdtemp(prefix="nestora_bench_")  # before importing the repository
 os.environ.setdefault("NESTORA_RATE_LIMIT", "off")
-for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY", "GROQ_API_KEY", "PHOTO_GPU_URL"):
+for k in ("NESTORA_TABLE", "NESTORA_BODIES", "COGNITO_DOMAIN", "GROQ_API_KEY", "PHOTO_GPU_URL"):
     os.environ.pop(k, None)
 
 from backend.app.models.brief import Brief  # noqa: E402

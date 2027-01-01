@@ -2,9 +2,9 @@
 Who may change a house.
 
 - Reading a house needs only its id (share links).
-- Changing it needs either: the signed-in owner's access token (Cognito on AWS, else Supabase), or, for an
-  unclaimed anonymous house, the edit token issued when it was created.
-- In file mode (no Supabase) there is no ownership and everything is allowed (dev only).
+- Changing it needs either: the signed-in owner's Cognito access token, or, for an unclaimed anonymous house, the edit
+  token issued when it was created.
+- In file mode (no AWS store) a house without an edit token has no ownership and everything is allowed (dev only).
 """
 import hmac
 import json
@@ -17,40 +17,24 @@ from fastapi import Header, HTTPException
 from backend.app.services import aws_store
 from backend.app.services.repository import HouseTwinRepository, hash_token
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
 
 def user_id_from_token(authorization: Optional[str]) -> Optional[str]:
-    """Validates a sign-in token; returns who it belongs to, or None. With COGNITO_DOMAIN set (AWS): the Cognito access
-    token's verified email, lower-cased (houses are owned by email, so Supabase owners carry over). Otherwise: the
-    Supabase user id."""
+    """Validates a Cognito access token (COGNITO_DOMAIN); returns its verified email, lower-cased (houses are owned by
+    email), or None. Without COGNITO_DOMAIN (dev, tests) nobody is signed in."""
     domain = os.environ.get("COGNITO_DOMAIN")
-    if domain:
-        if not authorization or not authorization.lower().startswith("bearer "):
-            return None
-        # ponytail: one userInfo round-trip per write, as with Supabase; verify JWTs against JWKS if this gets hot.
-        try:
-            r = httpx.get(f"https://{domain}/oauth2/userInfo", headers={"Authorization": authorization}, timeout=10.0)
-        except httpx.HTTPError:
-            raise HTTPException(status_code=503, detail="Sign-in service unavailable. Try again.")
-        if r.status_code != 200:
-            return None
-        info = r.json()
-        email = str(info.get("email") or "").strip().lower()
-        return email if email and str(info.get("email_verified")).lower() == "true" else None
-    if not authorization or not authorization.lower().startswith("bearer ") or not SUPABASE_URL:
+    if not domain or not authorization or not authorization.lower().startswith("bearer "):
         return None
-    # ponytail: one Auth round-trip per write; verify JWTs locally against JWKS if this gets hot.
+    # ponytail: one userInfo round-trip per write; verify JWTs against JWKS if this gets hot.
     try:
-        r = httpx.get(
-            f"{SUPABASE_URL}/auth/v1/user",
-            headers={"apikey": _ANON_KEY, "Authorization": authorization},
-            timeout=10.0,
-        )
+        r = httpx.get(f"https://{domain}/oauth2/userInfo", headers={"Authorization": authorization}, timeout=10.0)
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="Sign-in service unavailable. Try again.")
-    return r.json().get("id") if r.status_code == 200 else None
+    if r.status_code != 200:
+        return None
+    info = r.json()
+    email = str(info.get("email") or "").strip().lower()
+    return email if email and str(info.get("email_verified")).lower() == "true" else None
 
 
 def require_edit(

@@ -1,14 +1,10 @@
 """
 House Twin repository: the single place that persists House Twins.
 
-Three backends, chosen by environment:
-- AWS (services/aws_store.py: DynamoDB state + S3 bodies) when NESTORA_TABLE is set.
-- Supabase Postgres (houses / house_versions tables) when SUPABASE_URL and
-  SUPABASE_SERVICE_ROLE_KEY are set: production.
-- JSON files under STORAGE_DIR otherwise: tests, the benchmark and offline dev.
-
-Ownership (owner_id, edit-token hash) lives only in Postgres. In file mode there is
-no ownership, so every house is editable (dev only).
+Two backends, chosen by environment:
+- AWS (services/aws_store.py: DynamoDB state + S3 bodies) when NESTORA_TABLE is set: production.
+- JSON files under STORAGE_DIR otherwise: tests, the benchmark and offline dev. In file mode there is no ownership,
+  so every house is editable (dev only).
 """
 import hashlib
 import json
@@ -17,7 +13,6 @@ import re
 from threading import Lock
 from typing import Any, Dict, List, Optional
 
-import httpx
 
 from backend.app.models.twin import HouseTwin
 from backend.app.services import aws_store
@@ -29,10 +24,6 @@ STORAGE_DIR = os.environ.get(
 )
 os.makedirs(STORAGE_DIR, exist_ok=True)
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-# The benchmark flips this off so eval houses never reach the real database.
-USE_SUPABASE = bool(SUPABASE_URL and _SERVICE_KEY)
 
 _LOCK = Lock()
 _CACHE: Dict[str, tuple] = {}  # file mode only: house id -> (revision, json)
@@ -48,13 +39,6 @@ class RevisionConflict(Exception):
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-
-def _rest() -> httpx.Client:
-    return httpx.Client(
-        base_url=f"{SUPABASE_URL}/rest/v1",
-        headers={"apikey": _SERVICE_KEY, "Authorization": f"Bearer {_SERVICE_KEY}"},
-        timeout=15.0,
-    )
 
 
 class HouseTwinRepository:
@@ -76,18 +60,10 @@ class HouseTwinRepository:
                            edit_token_hash=hash_token(edit_token) if edit_token else None, create=True)
             twin._rev = 0
             return twin
-        if not USE_SUPABASE:
-            if edit_token:  # same access model as Supabase: hash in a sidecar file
-                with open(os.path.join(STORAGE_DIR, f"{hid}.access"), "w", encoding="utf-8") as f:
-                    json.dump({"owner_id": None, "edit_token_hash": hash_token(edit_token)}, f)
-            return cls._file_save(twin)
-        row = {"id": hid, "status": twin.status, "twin": json.loads(twin.model_dump_json())}
-        if edit_token:
-            row["edit_token_hash"] = hash_token(edit_token)
-        with _rest() as c:
-            c.post("/houses", json=row).raise_for_status()
-        twin._rev = 0
-        return twin
+        if edit_token:  # same access model as the AWS store: hash in a sidecar file
+            with open(os.path.join(STORAGE_DIR, f"{hid}.access"), "w", encoding="utf-8") as f:
+                json.dump({"owner_id": None, "edit_token_hash": hash_token(edit_token)}, f)
+        return cls._file_save(twin)
 
     @classmethod
     def save(cls, twin: HouseTwin, expected: Optional[int] = None) -> HouseTwin:
@@ -101,34 +77,7 @@ class HouseTwinRepository:
             except aws_store.Conflict as c:
                 raise RevisionConflict(hid, c.current)
             return twin
-        if not USE_SUPABASE:
-            return cls._file_save(twin, expected)
-        payload = json.loads(twin.model_dump_json())
-        with _rest() as c:
-            r = c.post("/rpc/save_house", json={"p_id": hid, "p_twin": payload, "p_status": twin.status, "p_expected": expected})
-            if r.status_code < 300:  # one transaction: revision check, previous twin kept as a version, new twin stored
-                twin._rev = int(r.json())
-                return twin
-            if "revision_conflict" in r.text:
-                cur = (r.json() or {}).get("hint")
-                raise RevisionConflict(hid, int(cur) if cur and str(cur).isdigit() else None)
-            if r.status_code != 404:  # 404: the save_house migration is not applied yet; the old path below
-                r.raise_for_status()
-            # Keep the previous twin as a version before overwriting it.
-            prev = c.get("/houses", params={"id": f"eq.{hid}", "select": "twin"}).raise_for_status().json()
-            if prev:
-                last = c.get(
-                    "/house_versions",
-                    params={"house_id": f"eq.{hid}", "select": "version", "order": "version.desc", "limit": "1"},
-                ).raise_for_status().json()
-                c.post(
-                    "/house_versions",
-                    json={"house_id": hid, "version": (last[0]["version"] + 1) if last else 1, "twin": prev[0]["twin"]},
-                ).raise_for_status()
-                c.patch("/houses", params={"id": f"eq.{hid}"}, json={"twin": payload, "status": twin.status}).raise_for_status()
-            else:
-                c.post("/houses", json={"id": hid, "twin": payload, "status": twin.status}).raise_for_status()
-        return twin
+        return cls._file_save(twin, expected)
 
     @classmethod
     def get(cls, house_id: str) -> Optional[HouseTwin]:
@@ -140,15 +89,7 @@ class HouseTwinRepository:
             t = HouseTwin.model_validate_json(got[0])
             t._rev = got[1]
             return t
-        if not USE_SUPABASE:
-            return cls._file_get(hid)
-        with _rest() as c:
-            rows = c.get("/houses", params={"id": f"eq.{hid}", "select": "twin,revision"}).raise_for_status().json()
-            if not rows:
-                return None
-        t = HouseTwin(**rows[0]["twin"])
-        t._rev = rows[0].get("revision")
-        return t
+        return cls._file_get(hid)
 
     @classmethod
     def update(cls, house_id: str, fn, tries: int = 4) -> Optional[HouseTwin]:
@@ -166,48 +107,29 @@ class HouseTwinRepository:
 
     @classmethod
     def get_access(cls, house_id: str) -> Optional[Dict[str, Any]]:
-        """{'owner_id', 'edit_token_hash'} for a house, or None in file mode / when missing."""
+        """{'owner_id', 'edit_token_hash'} for a house, or None when missing or in file mode without a token."""
         hid = cls._sanitize_id(house_id)
         if aws_store.enabled():
             return aws_store.get_access(hid)
-        if not USE_SUPABASE:
-            path = os.path.join(STORAGE_DIR, f"{hid}.access")
-            if not os.path.exists(path):
-                return None
-            with open(path, encoding="utf-8") as f:
-                return json.load(f)
-        with _rest() as c:
-            rows = c.get(
-                "/houses", params={"id": f"eq.{hid}", "select": "owner_id,edit_token_hash"}
-            ).raise_for_status().json()
-        return rows[0] if rows else None
+        path = os.path.join(STORAGE_DIR, f"{hid}.access")
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
 
     @classmethod
     def claim(cls, house_id: str, user_id: str) -> None:
         """Attach an anonymous house to a signed-in user and stop it expiring."""
         hid = cls._sanitize_id(house_id)
         if aws_store.enabled():
-            return aws_store.claim(hid, user_id)
-        if not USE_SUPABASE:
-            return
-        with _rest() as c:
-            c.patch(
-                "/houses",
-                params={"id": f"eq.{hid}", "owner_id": "is.null"},
-                json={"owner_id": user_id, "edit_token_hash": None, "expires_at": None},
-            ).raise_for_status()
+            aws_store.claim(hid, user_id)
 
     @classmethod
     def delete(cls, house_id: str) -> bool:
         hid = cls._sanitize_id(house_id)
         if aws_store.enabled():
             return aws_store.delete(hid)
-        if not USE_SUPABASE:
-            return cls._file_delete(hid)
-        with _rest() as c:
-            r = c.delete("/houses", params={"id": f"eq.{hid}"}, headers={"Prefer": "return=representation"})
-            r.raise_for_status()
-            return bool(r.json())
+        return cls._file_delete(hid)
 
     @classmethod
     def add_waitlist(cls, kind: str, email: Optional[str] = None, city: Optional[str] = None,
@@ -216,10 +138,7 @@ class HouseTwinRepository:
         row = {"kind": kind, "email": email, "city": city, "house_id": house_id, "user_id": user_id, "topic": topic, "message": message}
         if aws_store.enabled():
             return aws_store.add_lead(row)
-        if not USE_SUPABASE:
-            return  # ponytail: file mode drops leads; dev only
-        with _rest() as c:
-            c.post("/waitlist", json={k: v for k, v in row.items() if v is not None}).raise_for_status()
+        # ponytail: file mode drops leads; dev only
 
     @classmethod
     def queued(cls, kind: str) -> List[str]:
@@ -228,13 +147,6 @@ class HouseTwinRepository:
             raise ValueError(kind)
         return aws_store.queued(kind)
 
-    @classmethod
-    def list_all(cls) -> List[str]:
-        if not USE_SUPABASE:
-            with _LOCK:
-                return [f[:-5] for f in os.listdir(STORAGE_DIR) if f.endswith(".json")]
-        with _rest() as c:
-            return [r["id"] for r in c.get("/houses", params={"select": "id"}).raise_for_status().json()]
 
     # ---- file backend ---------------------------------------------------------
 
@@ -245,7 +157,7 @@ class HouseTwinRepository:
 
     @classmethod
     def _file_save(cls, twin: HouseTwin, expected: Optional[int] = None) -> HouseTwin:
-        """Same contract as the database: a save from a stale copy is refused (RevisionConflict) unless it is the
+        """Same contract as the AWS store: a save from a stale copy is refused (RevisionConflict) unless it is the
         same twin retried."""
         hid = twin.house_id
         path = os.path.join(STORAGE_DIR, f"{hid}.json")

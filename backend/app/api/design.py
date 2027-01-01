@@ -263,7 +263,7 @@ class ContactIn(BaseModel):
 
 @router.post("/contact", dependencies=[Depends(rate_limit("contact", 3))])
 def contact(body: ContactIn):
-    """Contact form; stored with the other leads (Supabase table waitlist, kind 'contact')."""
+    """Contact form; stored with the other leads (kind 'contact')."""
     if not body.website:  # bots that fill every field get a silent success
         HouseTwinRepository.add_waitlist("contact", email=body.email or None, topic=body.topic, message=body.message.strip())
     return {"success": True}

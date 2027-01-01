@@ -13,7 +13,7 @@ ponytail: floors between storeys are adiabatic (no heat or air through them); st
 windows open by a temperature rule, not by occupants; one internal-gain profile for all rooms.
 
 Local use:  python scripts/simulate.py --twin house.json --epw city.epw [--idf-only out.idf]
-Queue use:  python scripts/simulate.py --queue [--limit 5]   (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY; energyplus on PATH)
+Queue use:  python scripts/simulate.py --queue [--limit 5]   (AWS credentials in the environment; energyplus on PATH)
 """
 import argparse
 import csv
@@ -385,30 +385,37 @@ def simulate(twin: Dict[str, Any], epw: str, workdir: str) -> Dict[str, Any]:
 
 # ---- queue -----------------------------------------------------------------------------------------------------
 def queue(limit: int, epw: str) -> None:
-    import httpx
-    url, key = os.environ["SUPABASE_URL"].rstrip("/"), os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-    db = httpx.Client(base_url=f"{url}/rest/v1", headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=30)
-    rows = db.get("/houses", params={"select": "id,twin", "twin->metadata->sim->>status": "eq.queued", "limit": limit}).raise_for_status().json()
-    if not rows:
+    """Simulates the houses waiting in the AWS store (metadata.sim.status "queued")."""
+    for k, v in {"NESTORA_TABLE": "nestora-houses", "NESTORA_BODIES": "nestora-bodies-321321189253", "AWS_DEFAULT_REGION": "ap-south-1"}.items():
+        os.environ.setdefault(k, v)
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from backend.app.services.repository import HouseTwinRepository as R
+    ids = R.queued("sim")[:limit]
+    if not ids:
         print("nothing queued")
         return
-    for row in rows:
-        run = row["twin"]["metadata"]["sim"]["key"]
+    for hid in ids:
+        t = R.get(hid)
+        if not t:
+            continue
+        twin = json.loads(t.model_dump_json())
+        run = twin["metadata"]["sim"]["key"]
         work = tempfile.mkdtemp(prefix="sim_")
         try:
-            res = simulate(row["twin"], epw, work)
+            res = simulate(twin, epw, work)
         except Exception as e:  # noqa: BLE001 - record the failure on the house, keep going with the rest
             res = {"status": "failed", "why": str(e)[-1500:]}
         finally:
             shutil.rmtree(work, ignore_errors=True)
-        cur = db.get("/houses", params={"select": "twin", "id": f"eq.{row['id']}"}).raise_for_status().json()
-        if not cur or (cur[0]["twin"]["metadata"].get("sim") or {}).get("key") != run:
-            print(row["id"], "changed meanwhile; dropped")
+
+        def put(cur, res=res, run=run):
+            if (cur.metadata.get("sim") or {}).get("key") != run:
+                return False
+            cur.metadata["sim"] = {**res, "key": run, "at": time.time()}
+        if R.update(hid, put) is None:
+            print(hid, "changed meanwhile; dropped")
             continue
-        twin = cur[0]["twin"]
-        twin["metadata"]["sim"] = {**res, "key": run, "at": time.time()}
-        db.patch("/houses", params={"id": f"eq.{row['id']}"}, json={"twin": twin}).raise_for_status()
-        print(row["id"], res["status"], res.get("seconds", ""))
+        print(hid, res["status"], res.get("seconds", ""))
 
 
 def main():

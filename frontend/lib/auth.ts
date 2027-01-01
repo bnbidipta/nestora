@@ -1,16 +1,11 @@
-// Sign-in, one interface for both backends: Amazon Cognito when NEXT_PUBLIC_AUTH=cognito (AWS), else Supabase.
-// Cognito: Managed Login with the authorization-code flow and PKCE; tokens live in localStorage and refresh themselves.
-import { supabase } from './supabase';
-
-const COGNITO = process.env.NEXT_PUBLIC_AUTH === 'cognito';
+// Sign-in with Amazon Cognito: Managed Login (Google or an emailed code) with the authorization-code flow and PKCE.
+// Tokens live in localStorage and refresh themselves.
 const DOMAIN = process.env.NEXT_PUBLIC_COGNITO_DOMAIN ?? '';
 const CLIENT = process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID ?? '';
 const KEY = 'nestora.auth';
 const PENDING = 'nestora.auth.pending';
 
 type Tokens = { access: string; refresh?: string; exp: number };
-
-export const usesCognito = COGNITO;
 
 const b64url = (b: ArrayBuffer | Uint8Array) =>
   btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -34,10 +29,6 @@ async function token(body: Record<string, string>): Promise<Tokens | null> {
 
 /** The bearer token for the API, refreshed when under a minute is left; null when signed out or the session ended. */
 export async function getAccessToken(): Promise<string | null> {
-  if (!COGNITO) {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.access_token ?? null;
-  }
   const t = read();
   if (!t) return null;
   if (t.exp - Date.now() > 60_000) return t.access;
@@ -48,14 +39,8 @@ export async function getAccessToken(): Promise<string | null> {
 
 export const hasSession = async () => !!(await getAccessToken());
 
-/** Starts sign-in; `next` is the in-site address to come back to. With Supabase, email sends a magic link instead. */
-export async function signIn(next: string, via: 'google' | 'email', email?: string): Promise<string | null> {
-  if (!COGNITO) {
-    const back = `${window.location.origin}/login?next=${encodeURIComponent(next)}`;
-    if (via === 'google') { await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: back } }); return null; }
-    const { error } = await supabase.auth.signInWithOtp({ email: email ?? '', options: { emailRedirectTo: back } });
-    return error?.message ?? null;
-  }
+/** Starts sign-in; `next` is the in-site address to come back to. 'email' opens Cognito's page (emailed code). */
+export async function signIn(next: string, via: 'google' | 'email'): Promise<void> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
   sessionStorage.setItem(PENDING, JSON.stringify({ verifier, state, next }));
@@ -65,7 +50,6 @@ export async function signIn(next: string, via: 'google' | 'email', email?: stri
   });
   if (via === 'google') q.set('identity_provider', 'Google');
   window.location.assign(`https://${DOMAIN}/oauth2/authorize?${q}`);
-  return null;
 }
 
 /** On /auth/callback: trades the code for tokens; returns where to go next, or null if this browser didn't start it. */
@@ -78,11 +62,4 @@ export async function completeSignIn(params: URLSearchParams): Promise<string | 
   const t = await token({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(), code_verifier: p.verifier });
   const next = p.next ?? '/';
   return t ? (next.startsWith('/') && !next.startsWith('//') ? next : '/') : null;
-}
-
-/** Calls `cb` when a Supabase magic link signs in on this page (Cognito returns through /auth/callback instead). */
-export function onSignedIn(cb: () => void): () => void {
-  if (COGNITO) return () => {};
-  const { data } = supabase.auth.onAuthStateChange((_e, session) => { if (session) cb(); });
-  return () => data.subscription.unsubscribe();
 }

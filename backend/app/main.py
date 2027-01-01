@@ -19,16 +19,11 @@ logger = logging.getLogger("nestora_api")
 
 # In production (Render or AWS Lambda) never fall back to local JSON files: they vanish on every restart.
 def config_error(env) -> "str | None":
-    """In production a complete AWS store (NESTORA_TABLE + NESTORA_BODIES) or a complete Supabase one, never a partial
-    AWS config (it would silently write somewhere else)."""
+    """In production the AWS store must be configured (NESTORA_TABLE + NESTORA_BODIES); never local files."""
     if not (env.get("RENDER") or env.get("AWS_LAMBDA_FUNCTION_NAME")):
         return None
-    aws = [k for k in ("NESTORA_TABLE", "NESTORA_BODIES") if env.get(k)]
-    if aws:
-        return None if len(aws) == 2 else "NESTORA_TABLE and NESTORA_BODIES must both be set."
-    if env.get("SUPABASE_URL") and env.get("SUPABASE_SERVICE_ROLE_KEY"):
-        return None
-    return "Set NESTORA_TABLE + NESTORA_BODIES (AWS) or SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY in production."
+    missing = [k for k in ("NESTORA_TABLE", "NESTORA_BODIES") if not env.get(k)]
+    return f"Set {' and '.join(missing)} in production." if missing else None
 
 
 PROD = bool(os.environ.get("RENDER") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))

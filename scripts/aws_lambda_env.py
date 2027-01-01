@@ -7,8 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-SECRET = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GROQ_API_KEY", "GROQ_MODEL"]
-ORIGINS = "https://feat-aws.d3fsaldd3ah2i4.amplifyapp.com,https://nestora-studio.vercel.app"
+SECRET = ["GROQ_API_KEY", "GROQ_MODEL"]
+ORIGINS = "https://nestora-studio.vercel.app,https://master.d3fsaldd3ah2i4.amplifyapp.com"
 REGEX = r"^https://((nestora-studio|frontend(-[a-z0-9-]+)?-bnbidipta)\.vercel\.app|[a-z0-9-]+\.d3fsaldd3ah2i4\.amplifyapp\.com)$"
 AWS = {"NESTORA_TABLE": "nestora-houses", "NESTORA_BODIES": "nestora-bodies-321321189253",
        "RENDERS_BUCKET": "nestora-renders-321321189253",

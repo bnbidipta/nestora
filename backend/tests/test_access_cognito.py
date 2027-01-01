@@ -1,4 +1,4 @@
-"""With COGNITO_DOMAIN set, a bearer token belongs to its verified, lower-cased email (owners carry over from Supabase by email)."""
+"""With COGNITO_DOMAIN set, a bearer token belongs to its verified, lower-cased email (houses are owned by email)."""
 import httpx
 import pytest
 from fastapi import HTTPException

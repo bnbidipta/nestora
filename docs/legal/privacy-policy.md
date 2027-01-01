@@ -40,9 +40,8 @@ Nestora contracts with enterprise cloud infrastructure providers operating under
 
 | Sub-Processor | Primary Purpose | Data Shared | Processing Region |
 | :--- | :--- | :--- | :--- |
-| **Supabase Inc.** | User authentication, database management, and persistent storage of claimed House Twins. | Email address, user ID, claimed questionnaire responses, and generated design twins. | **Mumbai, India (ap-south-1)** |
-| **Vercel Inc.** | Web frontend hosting, static site delivery, and edge routing. | IP address, browser user-agent, standard HTTP request headers. | Global Edge Network |
-| **Render Services Inc.** | Backend application execution (FastAPI orchestrator engine). | Ephemeral questionnaire inputs and design generation payloads. | Cloud Data Center |
+| **Amazon Web Services, Inc.** | Sign-in (Amazon Cognito), the application backend (AWS Lambda), the database and file storage (DynamoDB, S3), and website hosting (AWS Amplify). | Email address, user ID, questionnaire responses, generated design twins, IP address and request headers. | **Mumbai, India (ap-south-1)** |
+| **Vercel Inc.** | Forwards requests for nestora-studio.vercel.app to our AWS site. | IP address, browser user-agent, standard HTTP request headers. | Global Edge Network |
 | **Groq Inc.** | Inference processing of unstructured free-text design prompts via Large Language Models. | **De-identified text only.** No user name, email, phone number, or exact address is ever transmitted. | United States (Encrypted in transit) |
 | **PostHog Inc.** | Anonymous product analytics and funnel drop-off diagnostics. | Anonymous session events, screen views, and interaction timestamps. **Requires explicit consent banner opt-in.** | Cloud Infrastructure |
 
@@ -50,7 +49,7 @@ Nestora contracts with enterprise cloud infrastructure providers operating under
 
 ## 4. Anonymous Sessions & Data Retention
 * **Anonymous Guest Users:** If you generate a concept house design without signing in or creating an account, your generated house twin and questionnaire session are stored under an anonymous session key. **All unclaimed anonymous designs and associated data are permanently purged after seven (7) days.**
-* **Registered Accounts:** If you sign in or create an account to claim your house plan, your data is retained in our secure Supabase database until you request its deletion.
+* **Registered Accounts:** If you sign in or create an account to claim your house plan, your data is retained in our secure database on AWS (Mumbai region) until you request its deletion.
 * **Aggregated Benchmarking:** De-identified, anonymized spatial parameters (e.g., plot dimension ratios and tradition rule compliance distributions) may be retained indefinitely for training and testing our generative layout algorithms.
 
 ---

@@ -119,11 +119,9 @@ def test_leads(aws):
 def test_guard_partial_config():
     from backend.app.main import config_error
     assert config_error({}) is None  # dev
-    assert config_error({"RENDER": "1"})
-    assert config_error({"RENDER": "1", "SUPABASE_URL": "u", "SUPABASE_SERVICE_ROLE_KEY": "k"}) is None
+    assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f"})
+    assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f", "NESTORA_TABLE": "t"})
     assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f", "NESTORA_TABLE": "t", "NESTORA_BODIES": "b"}) is None
-    assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f", "NESTORA_TABLE": "t"})  # partial AWS fails even with Supabase set
-    assert config_error({"AWS_LAMBDA_FUNCTION_NAME": "f", "NESTORA_TABLE": "t", "SUPABASE_URL": "u", "SUPABASE_SERVICE_ROLE_KEY": "k"})
 
 
 def _req(ip, ctx=None):

@@ -1,6 +1,6 @@
 # Every 15 minutes: chosen designs whose metadata.sim.status is "queued" are simulated with EnergyPlus (heat, cooling,
 # airflow between rooms) and wind-driven rain, and the results are written back to the house. Does nothing when the
-# queue is empty. Needs repository secrets SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.
+# queue is empty. AWS through GitHub OIDC (role nestora-github-jobs, master only).
 # On pull requests that touch the simulation, the smoke job runs one sample house through EnergyPlus instead.
 name: Simulation
 
@@ -10,6 +10,10 @@ on:
   workflow_dispatch:
   pull_request:
     paths: ["scripts/simulate.py", ".github/workflows/simulate.yml"]
+
+permissions:
+  id-token: write
+  contents: read
 
 concurrency:
   group: simulate-${{ github.event_name }}-${{ github.ref }}
@@ -29,14 +33,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: github.event_name != 'pull_request'
+        with:
+          role-to-assume: arn:aws:iam::321321189253:role/nestora-github-jobs
+          aws-region: ap-south-1
       - name: Anything queued?
         id: q
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          n=$(curl -sS -G "$SUPABASE_URL/rest/v1/houses" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY"               -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" --data-urlencode "select=id"               --data-urlencode "twin->metadata->sim->>status=eq.queued" --data-urlencode "limit=1" | grep -c '"id"' || true)
+          pip install -q httpx "pydantic>=2.7,<3" boto3==1.35.99
+          n=$(NESTORA_TABLE=nestora-houses NESTORA_BODIES=nestora-bodies-321321189253 python -c "from backend.app.services.repository import HouseTwinRepository as R; print(len(R.queued('sim')))")
           echo "run=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Cache EnergyPlus and weather
         if: steps.q.outputs.run == 'true'
@@ -73,9 +80,4 @@ jobs:
           python scripts/simulate.py --twin house.json
       - name: Simulate queued designs
         if: github.event_name != 'pull_request' && steps.q.outputs.run == 'true'
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          pip install -q httpx
-          python scripts/simulate.py --queue --limit 5
+        run: python scripts/simulate.py --queue --limit 5

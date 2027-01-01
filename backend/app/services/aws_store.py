@@ -199,37 +199,3 @@ def hit(key: str, ttl: int = 120) -> Optional[int]:
     except Exception:  # noqa: BLE001 - the caller falls back to its own count; a limiter must never fail a request
         return None
 
-
-def import_house(hid: str, body: bytes, revision: int, status: str, metadata: Dict[str, Any], owner: Optional[str],
-                 edit_token_hash: Optional[str], created_at: int, expires_at: Optional[int],
-                 history: List[Tuple[int, bytes]] = ()) -> bool:
-    """Copies one house from Supabase (scripts/migrate_supabase_to_aws.py). Writes only if the house is absent here
-    or still exactly as last imported, so a re-run never overwrites a house edited on AWS. True if written."""
-    anon = not owner
-    key = f"twins/{hid}/import-r{revision}.json.z"
-    _s3().put_object(Bucket=_b(), Key=key, Body=zlib.compress(body, 6), ContentType="application/zlib",
-                     **({"Tagging": _ANON} if anon else {}))
-    item: Dict[str, Any] = {"id": {"S": hid}, "twin_key": {"S": key}, "twin_sha": {"S": hashlib.sha256(body).hexdigest()},
-                            "revision": {"N": str(revision)}, "import_rev": {"N": str(revision)}, "status": {"S": status},
-                            "created_at": {"N": str(created_at)}, "updated_at": {"N": str(int(time.time()))}}
-    if owner:
-        item["owner"] = {"S": owner}
-    else:
-        if edit_token_hash:
-            item["edit_token_hash"] = {"S": edit_token_hash}
-        if expires_at:
-            item["expires_at"] = {"N": str(expires_at)}
-    for kind in ("render", "sim"):
-        v = _status(metadata, kind)
-        if v:
-            item[f"{kind}_status"] = {"S": v}
-    try:
-        _db().put_item(TableName=_t(), Item=item, ConditionExpression="attribute_not_exists(id) OR revision = import_rev")
-    except Exception as e:  # noqa: BLE001
-        if getattr(e, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-            return False  # edited here since the last import: leave it
-        raise
-    for v, b in history:
-        _s3().put_object(Bucket=_b(), Key=f"twins/{hid}/v{v:05d}.json.z", Body=zlib.compress(b, 6), ContentType="application/zlib",
-                         **({"Tagging": _ANON} if anon else {}))
-    return True

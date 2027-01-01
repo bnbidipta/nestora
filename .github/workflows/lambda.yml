@@ -3,7 +3,7 @@
 name: backend to AWS Lambda
 on:
   push:
-    branches: [feat/aws]
+    branches: [master]
     paths: [backend/**, .github/workflows/lambda.yml]
   workflow_dispatch:
 permissions:
