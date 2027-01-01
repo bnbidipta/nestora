@@ -15,6 +15,7 @@ credits (plan ends 2027-06-19: upgrade to the paid plan before then, or AWS clos
 | Sign-in | Cognito pool `nestora-users` (ap-south-1_A6kg0cHB8), domain `nestora-auth`, client `nestora-web` | Managed Login: Google + email code; owners are verified emails |
 | Deploy | IAM OIDC provider + role `nestora-github-deploy` | trusts `repo:bnbidipta@147019418/nestora@1464361488:ref:refs/heads/{feat/aws,master}` |
 | Runtime role | IAM `nestora-lambda` | logs, invoke the worker, the tables and buckets above |
+| Keep-warm | EventBridge schedule `nestora-api-warm` (every 5 min) + role `nestora-scheduler` (may invoke `nestora-api` only) | keeps one API copy warm; the ping gets a harmless 404 from `/events` |
 | Budget | `nestora-1usd` | email alert at 1 cent actual / 100% forecast |
 
 Scripts: `scripts/aws_lambda_env.py` (sets both Lambdas' env from `backend/.env`, prints no values);
