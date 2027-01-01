@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Bookmark, Check, Loader2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { hasSession } from '@/lib/auth';
 import { canEditLocally, claimHouse } from '@/lib/api';
 
 /**
@@ -16,8 +16,7 @@ export default function SaveHouseButton({ houseId }: { houseId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) {
+    if (!(await hasSession())) {
       router.push(`/login?next=${encodeURIComponent(`/house/${houseId}?claim=1`)}`);
       return;
     }

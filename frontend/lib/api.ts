@@ -1,5 +1,5 @@
 import { HouseTwin } from './twin';
-import { supabase } from './supabase';
+import { getAccessToken } from './auth';
 export type { HouseTwin };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
@@ -17,8 +17,8 @@ function readToken(houseId: string): string | null {
 
 async function authHeaders(houseId?: string): Promise<Record<string, string>> {
   const h: Record<string, string> = {};
-  const { data } = await supabase.auth.getSession();
-  if (data.session) h.Authorization = `Bearer ${data.session.access_token}`;
+  const access = await getAccessToken();
+  if (access) h.Authorization = `Bearer ${access}`;
   const token = houseId ? readToken(houseId) : null;
   if (token) h['X-Edit-Token'] = token;
   return h;

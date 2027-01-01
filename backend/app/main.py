@@ -17,9 +17,18 @@ from backend.app.api import house, swipe, design, family
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("nestora_api")
 
-# On Render (production) never fall back to local JSON files: they vanish on every restart.
-if os.environ.get("RENDER") and not (os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_SERVICE_ROLE_KEY")):
-    raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in production.")
+# In production (Render or AWS Lambda) never fall back to local JSON files: they vanish on every restart.
+def config_error(env) -> "str | None":
+    """In production the AWS store must be configured (NESTORA_TABLE + NESTORA_BODIES); never local files."""
+    if not (env.get("RENDER") or env.get("AWS_LAMBDA_FUNCTION_NAME")):
+        return None
+    missing = [k for k in ("NESTORA_TABLE", "NESTORA_BODIES") if not env.get(k)]
+    return f"Set {' and '.join(missing)} in production." if missing else None
+
+
+PROD = bool(os.environ.get("RENDER") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+if config_error(os.environ):
+    raise RuntimeError(config_error(os.environ))
 
 if os.environ.get("SENTRY_DSN"):  # crash reports (free plan); off when unset
     import sentry_sdk
@@ -36,7 +45,7 @@ if os.environ.get("SENTRY_DSN"):  # crash reports (free plan); off when unset
             req["url"] = req["url"].split("?")[0]
         return event
     sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], send_default_pii=False, include_local_variables=False, traces_sample_rate=0, before_send=_scrub,
-                    environment=os.environ.get("RENDER", "") and "production" or "development")
+                    environment="production" if PROD else "development")
 
 app = FastAPI(
     title="NESTORA API - Architectural Intelligence Platform",
@@ -103,3 +112,25 @@ app.include_router(house.router)
 app.include_router(swipe.router)
 app.include_router(design.router)
 app.include_router(family.router)
+
+if os.environ.get("NESTORA_WORKER") == "1":  # the Lambda job worker only (no public URL): the adapter posts each async invoke here
+    from backend.app.services import jobs
+
+    @app.post("/events", include_in_schema=False)
+    def run_job(event: dict) -> dict:
+        jobs.run(event)
+        return {"ok": True}
+
+
+@app.get("/renders/{house}/{name}", include_in_schema=False)
+def render_link(house: str, name: str):
+    """A render in the private RENDERS_BUCKET (AWS): redirects to a signed S3 link valid for an hour.
+    ponytail: stands in for CloudFront until the account may create distributions; then RENDERS_URL points there."""
+    import re
+    from fastapi.responses import RedirectResponse
+    bucket = os.environ.get("RENDERS_BUCKET")
+    if not bucket or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", house) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name) or ".." in name:
+        return JSONResponse(status_code=404, content={"detail": "Not found."})
+    import boto3
+    url = boto3.client("s3").generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": f"{house}/{name}"}, ExpiresIn=3600)
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=3000"})

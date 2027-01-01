@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AlertTriangle, Heart, Loader2, RefreshCw } from 'lucide-react';
 import { ApiError, Acceptance, Option, OptionsResponse, chooseOption, claimHouse, optionsProgress, selectOptions, startOptions, makeVoteLink, ownerVotes } from '@/lib/api';
 import { formatINR } from '@/lib/twin';
-import { supabase } from '@/lib/supabase';
+import { hasSession } from '@/lib/auth';
 import LoginOptions from '@/components/LoginOptions';
 import { track } from '@/lib/analytics';
 import { area, useLengthUnit } from '@/lib/units';
@@ -77,8 +77,8 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
     let pend: { house?: string; id?: string; at?: number } = {};
     try { pend = JSON.parse(localStorage.getItem(PENDING) || '{}'); localStorage.removeItem(PENDING); } catch { /* none */ }
     if (new URLSearchParams(window.location.search).has('resume') && pend.house === houseId && pend.id && Date.now() - (pend.at ?? 0) < 1_800_000) {
-      supabase.auth.getSession().then(({ data }) => {
-        if (data.session) void finish(pend.id!);
+      hasSession().then((signedIn) => {
+        if (signedIn) void finish(pend.id!);
         else router.replace(`/house/${houseId}/options`);
       });
       return;
@@ -116,8 +116,7 @@ export default function OptionsBoard({ houseId }: { houseId: string }) {
 
   // Choosing a design needs an account, so the house is never lost to a cleared browser or a new phone.
   const choose = async (id: string) => {
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) {
+    if (!(await hasSession())) {
       try { localStorage.setItem(PENDING, JSON.stringify({ house: houseId, id, at: Date.now() })); } catch { /* private mode */ }
       setLoginFor(id);
       return;

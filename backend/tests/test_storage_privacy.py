@@ -1,9 +1,5 @@
 """PR 5a (HANDOFF.md): saves are checked against the revision they were read at (two writers, a retried save, an
-interrupted update, an old background result), full house reads are owner-only, and the Supabase path uses one
-transactional function with a fallback until the migration is applied."""
-import json
-
-import httpx
+interrupted update, an old background result), and full house reads are owner-only."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -101,43 +97,3 @@ def test_a_conflict_is_a_409(monkeypatch):
     r = client.post(f"/api/v1/house/{hid}/brief", json={"plot_width_ft": 30, "plot_depth_ft": 40}, headers=auth)
     assert r.status_code == 409 and r.json()["detail"]["scope"] == "revision_conflict" and r.json()["detail"]["revision"] == 7
 
-
-def _fake_supabase(monkeypatch, handler):
-    monkeypatch.setattr(repository, "USE_SUPABASE", True)
-    monkeypatch.setattr(repository, "_rest", lambda: httpx.Client(base_url="http://sb/rest/v1", transport=httpx.MockTransport(handler)))
-
-
-def test_supabase_save_is_one_transactional_call(monkeypatch):
-    seen = []
-
-    def handler(req):
-        seen.append((req.method, req.url.path))
-        body = json.loads(req.content)
-        if len(seen) == 1 and body["p_expected"] == 3:  # the house is at 3: saved, now 4
-            return httpx.Response(200, json=4)
-        return httpx.Response(400, json={"message": "revision_conflict", "hint": "4"})  # later: a stale writer
-    _fake_supabase(monkeypatch, handler)
-    t = HouseTwin(house_id="sb_one")
-    t._rev = 3
-    assert R.save(t)._rev == 4 and seen == [("POST", "/rest/v1/rpc/save_house")]  # one call, no read-then-patch
-    t._rev = 3  # a second writer that read the house at 3
-    with pytest.raises(RevisionConflict) as e:
-        R.save(t)
-    assert e.value.current == 4
-
-
-def test_supabase_falls_back_until_the_migration_is_applied(monkeypatch):
-    seen = []
-
-    def handler(req):
-        seen.append((req.method, req.url.path))
-        if req.url.path.endswith("/rpc/save_house"):
-            return httpx.Response(404, json={"message": "function not found"})
-        if req.method == "GET" and req.url.path.endswith("/houses"):
-            return httpx.Response(200, json=[{"twin": {"house_id": "sb_old"}}])
-        if req.method == "GET":
-            return httpx.Response(200, json=[{"version": 2}])
-        return httpx.Response(201 if req.method == "POST" else 204, json=[] if req.method == "POST" else None)
-    _fake_supabase(monkeypatch, handler)
-    R.save(HouseTwin(house_id="sb_old"))
-    assert ("PATCH", "/rest/v1/houses") in seen and ("POST", "/rest/v1/house_versions") in seen

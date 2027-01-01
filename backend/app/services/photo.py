@@ -3,7 +3,7 @@ Photoreal pictures of a chosen design, on demand.
 
 The browser sends a street-view snapshot of its own 3D model (the exact house); a GPU service (Modal, see
 backend/ml/modal/repaint.py) repaints it into a photo with a fast SDXL model guided by the snapshot's edges, and
-rejects results that change the house's shape. The photo goes to Supabase Storage (bucket "renders") and the
+rejects results that change the house's shape. The photo goes to the renders bucket (RENDERS_BUCKET) and the
 house's metadata.render. Without the GPU service configured, or if it fails, the design stays queued for the
 Kaggle batch (scripts/render_batch.py).
 
@@ -114,22 +114,15 @@ def prompt_for(look: Dict[str, Any], counts: Optional[List[Dict[str, int]]] = No
     return ", ".join(b for b in bits if b)
 
 
-def _store() -> Optional[httpx.Client]:
-    url, key = os.environ.get("SUPABASE_URL", "").rstrip("/"), os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-    if not (url and key):
-        return None
-    return httpx.Client(base_url=f"{url}/storage/v1", headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=60)
-
 
 def upload(path: str, data: bytes, content_type: str) -> Optional[str]:
-    """Stores a file in the public "renders" bucket; returns its public URL (None in file/dev mode)."""
-    s = _store()
-    if not s:
+    """Stores a file with the renders (private bucket RENDERS_BUCKET, served at RENDERS_URL); None in dev."""
+    bucket = os.environ.get("RENDERS_BUCKET")
+    if not bucket:
         return None
-    with s:
-        s.post("/bucket", json={"id": "renders", "name": "renders", "public": True})  # no-op once it exists
-        s.post(f"/object/renders/{path}", content=data, headers={"Content-Type": content_type, "x-upsert": "true"}).raise_for_status()
-    return f"{os.environ['SUPABASE_URL'].rstrip('/')}/storage/v1/object/public/renders/{path}"
+    import boto3  # Lambda image and dev only
+    boto3.client("s3").put_object(Bucket=bucket, Key=path, Body=data, ContentType=content_type)
+    return f"{os.environ['RENDERS_URL'].rstrip('/')}/{path}"
 
 
 def repaint(guide_png: bytes, prompt: str) -> Optional[bytes]:

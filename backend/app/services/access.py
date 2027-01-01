@@ -2,37 +2,39 @@
 Who may change a house.
 
 - Reading a house needs only its id (share links).
-- Changing it needs either: the signed-in owner's Supabase access token, or, for an
-  unclaimed anonymous house, the edit token issued when it was created.
-- In file mode (no Supabase) there is no ownership and everything is allowed (dev only).
+- Changing it needs either: the signed-in owner's Cognito access token, or, for an unclaimed anonymous house, the edit
+  token issued when it was created.
+- In file mode (no AWS store) a house without an edit token has no ownership and everything is allowed (dev only).
 """
 import hmac
+import json
 import os
 from typing import Optional
 
 import httpx
 from fastapi import Header, HTTPException
 
+from backend.app.services import aws_store
 from backend.app.services.repository import HouseTwinRepository, hash_token
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 
 
 def user_id_from_token(authorization: Optional[str]) -> Optional[str]:
-    """Validates a Supabase access token with the Auth server; returns the user id or None."""
-    if not authorization or not authorization.lower().startswith("bearer ") or not SUPABASE_URL:
+    """Validates a Cognito access token (COGNITO_DOMAIN); returns its verified email, lower-cased (houses are owned by
+    email), or None. Without COGNITO_DOMAIN (dev, tests) nobody is signed in."""
+    domain = os.environ.get("COGNITO_DOMAIN")
+    if not domain or not authorization or not authorization.lower().startswith("bearer "):
         return None
-    # ponytail: one Auth round-trip per write; verify JWTs locally against JWKS if this gets hot.
+    # ponytail: one userInfo round-trip per write; verify JWTs against JWKS if this gets hot.
     try:
-        r = httpx.get(
-            f"{SUPABASE_URL}/auth/v1/user",
-            headers={"apikey": _ANON_KEY, "Authorization": authorization},
-            timeout=10.0,
-        )
+        r = httpx.get(f"https://{domain}/oauth2/userInfo", headers={"Authorization": authorization}, timeout=10.0)
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="Sign-in service unavailable. Try again.")
-    return r.json().get("id") if r.status_code == 200 else None
+    if r.status_code != 200:
+        return None
+    info = r.json()
+    email = str(info.get("email") or "").strip().lower()
+    return email if email and str(info.get("email_verified")).lower() == "true" else None
 
 
 def require_edit(
@@ -60,8 +62,21 @@ def require_edit(
     raise HTTPException(status_code=403, detail="You don't have access to this house.")
 
 
-# ponytail: in-memory per-IP sliding window, per process. Move to Redis/Upstash if we run several instances.
+# Per-IP limits: shared in DynamoDB on AWS; an in-memory sliding window per process elsewhere (and as the fallback).
 _HITS: dict = {}
+
+
+def client_ip(request) -> str:
+    """The caller's address. On Lambda, the Function URL's own source IP (the adapter's request-context header);
+    X-Forwarded-For there is whatever the client sent. Elsewhere the last X-Forwarded-For entry, which our host's
+    proxy appended (earlier entries are client-supplied)."""
+    ctx = request.headers.get("x-amzn-request-context")
+    if ctx and os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        try:
+            return str(json.loads(ctx)["http"]["sourceIp"])
+        except (ValueError, KeyError, TypeError):
+            pass
+    return (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[-1].strip()
 
 
 def rate_limit(bucket: str, per_minute: int):
@@ -72,9 +87,14 @@ def rate_limit(bucket: str, per_minute: int):
     def dep(request: Request) -> None:
         if os.environ.get("NESTORA_RATE_LIMIT") == "off":  # tests and offline batch jobs
             return
-        # the last X-Forwarded-For entry is the one our host's proxy appended; earlier entries are client-supplied
-        ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[-1].strip()
+        ip = client_ip(request)
         now = time.time()
+        if aws_store.enabled():  # one count across every Lambda copy, per minute
+            n = aws_store.hit(f"{bucket}#{ip}#{int(now // 60)}")
+            if n is not None:
+                if n > per_minute:
+                    raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute.")
+                return
         hits = [t for t in _HITS.get((bucket, ip), []) if now - t < 60]
         if len(hits) >= per_minute:
             raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute.")

@@ -1,15 +1,15 @@
 """
 The slow, free fallback for photoreal pictures: designs whose user asked for a photo while the fast GPU service was
 off or busy (metadata.render: status "queued", fallback true, guide = the browser's street-view snapshot).
-  1. fetch those houses from Supabase; download each snapshot; write the prompt (backend photo.prompt_for)
+  1. find those houses in the AWS store; download each snapshot; write the prompt (backend photo.prompt_for)
   2. new version of the private dataset nestora-renders, run the kernel nestora-render, wait, download
-  3. upload each photo to the public Supabase Storage bucket "renders"
+  3. upload each photo to the renders bucket (photo.upload)
   4. mark the house done, only if its render key is unchanged (the user may have edited it meanwhile)
 
-Reads SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY from backend/.env and the Kaggle token from ~/.kaggle/access_token.
+AWS through the environment (GitHub OIDC, or a profile); the Kaggle token from ~/.kaggle/access_token.
 Never prints secrets. Run from the repo root:  python scripts/render_batch.py [--limit 10]
 ponytail: runs daily from .github/workflows/photos.yml (or by hand); read-modify-write of the twin JSON, last writer wins
-for the render field only.
+for the render field only (HouseTwinRepository.update retries on a conflict).
 """
 import argparse
 import glob
@@ -40,7 +40,26 @@ def env():
     tok = os.path.expanduser("~/.kaggle/access_token")
     if "KAGGLE_API_TOKEN" not in os.environ and os.path.exists(tok):
         os.environ["KAGGLE_API_TOKEN"] = open(tok).read().strip()
-    return os.environ["SUPABASE_URL"].rstrip("/"), os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    for k, v in {"NESTORA_TABLE": "nestora-houses", "NESTORA_BODIES": "nestora-bodies-321321189253",
+                 "RENDERS_BUCKET": "nestora-renders-321321189253",
+                 "RENDERS_URL": "https://gkhjbbhswheqkay7h4sxlqiv3m0rejze.lambda-url.ap-south-1.on.aws/renders",
+                 "AWS_DEFAULT_REGION": "ap-south-1"}.items():
+        os.environ.setdefault(k, v)
+
+
+def fetch(url: str) -> bytes:
+    return httpx.get(url, timeout=60, follow_redirects=True).raise_for_status().content  # renders answer with a signed link
+
+
+def set_render(hid: str, rkey: str, render: dict) -> bool:
+    """Sets metadata.render if the design is still the one queued (same render key)."""
+    from backend.app.services.repository import HouseTwinRepository
+
+    def fn(t):
+        if (t.metadata.get("render") or {}).get("key") != rkey:
+            return False
+        t.metadata["render"] = render
+    return HouseTwinRepository.update(hid, fn) is not None
 
 
 def kaggle(*args, cwd=None):
@@ -54,11 +73,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=10)
     a = ap.parse_args()
-    url, key = env()
-    db = httpx.Client(base_url=f"{url}/rest/v1", headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=30)
-    rows = db.get("/houses", params={"select": "id,twin", "twin->metadata->render->>status": "eq.queued",
-                                     "twin->metadata->render->>fallback": "eq.true", "limit": a.limit}).raise_for_status().json()
-    rows = [r for r in rows if (r["twin"]["metadata"]["render"] or {}).get("guide")]
+    env()
+    from backend.app.services.repository import HouseTwinRepository
+    rows = []
+    for hid in HouseTwinRepository.queued("render"):  # queued = chosen designs; only those whose photo fell back have a guide
+        t = HouseTwinRepository.get(hid)
+        r = (t.metadata.get("render") or {}) if t else {}
+        if r.get("fallback") and r.get("guide"):
+            rows.append({"id": hid, "twin": json.loads(t.model_dump_json())})
+        if len(rows) >= a.limit:
+            break
     if not rows:
         print("nothing queued")
         return
@@ -76,11 +100,11 @@ def main():
         d = os.path.join(DATA, r["id"])
         os.makedirs(d)
         m = r["twin"]["metadata"]
-        open(os.path.join(d, "guide.png"), "wb").write(httpx.get(m["render"]["guide"], timeout=60).raise_for_status().content)
+        open(os.path.join(d, "guide.png"), "wb").write(fetch(m["render"]["guide"]))
         if m["render"].get("depth"):  # exact depth from the 3D model: the kernel's outline check
-            open(os.path.join(d, "depth.png"), "wb").write(httpx.get(m["render"]["depth"], timeout=60).raise_for_status().content)
+            open(os.path.join(d, "depth.png"), "wb").write(fetch(m["render"]["depth"]))
         if m["render"].get("windows"):  # the design's windows, white on black: the kernel's window check
-            open(os.path.join(d, "windows.png"), "wb").write(httpx.get(m["render"]["windows"], timeout=60).raise_for_status().content)
+            open(os.path.join(d, "windows.png"), "wb").write(fetch(m["render"]["windows"]))
         from backend.app.models.twin import Geometry
         geo = Geometry(**r["twin"]["geometry"]) if r["twin"].get("geometry") else None
         open(os.path.join(d, "prompt.txt"), "w", encoding="utf-8").write(photo.prompt_for(m.get("look") or {}, photo.facade_counts(geo)))
@@ -105,19 +129,13 @@ def main():
         if not os.path.exists(src):
             rej = os.path.join(OUT, hid, f"{hid}_rejected.json")
             if os.path.exists(rej):  # every try changed the building or its windows: say so, don't retry nightly
-                cur = db.get("/houses", params={"select": "twin", "id": f"eq.{hid}"}).raise_for_status().json()[0]["twin"]
-                if (cur["metadata"].get("render") or {}).get("key") == rkey:
-                    cur["metadata"]["render"] = {"status": "failed", "key": rkey, "why": json.load(open(rej))["why"], "at": time.time()}
-                    db.patch("/houses", params={"id": f"eq.{hid}"}, json={"twin": cur}).raise_for_status()
+                set_render(hid, rkey, {"status": "failed", "key": rkey, "why": json.load(open(rej))["why"], "at": time.time()})
             print(hid, "no photo (shape or window check failed, or the run errored)")
             continue
         public = photo.upload(f"{hid}/{rkey}.jpg", open(src, "rb").read(), "image/jpeg")
-        cur = db.get("/houses", params={"select": "twin", "id": f"eq.{hid}"}).raise_for_status().json()[0]["twin"]
-        if (cur["metadata"].get("render") or {}).get("key") != rkey:
+        if not set_render(hid, rkey, {"status": "done", "key": rkey, "photo": public, "ai": True, "at": time.time()}):
             print(hid, "changed since it was queued; skipped")
             continue
-        cur["metadata"]["render"] = {"status": "done", "key": rkey, "photo": public, "ai": True, "at": time.time()}
-        db.patch("/houses", params={"id": f"eq.{hid}"}, json={"twin": cur}).raise_for_status()
         print(hid, "done ->", public)
 
 

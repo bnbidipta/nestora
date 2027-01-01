@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.app.models.brief import Brief
 from backend.app.models.twin import HouseTwin
-from backend.app.services import derive, generator, layoutgen, llm, look, pack, rank, requirements, traditions
+from backend.app.services import derive, generator, jobs, layoutgen, llm, look, pack, rank, requirements, traditions
 from backend.app.services.judge import JudgeService
 from backend.app.services.repository import HouseTwinRepository
 
@@ -100,6 +100,14 @@ def _learned_arrangements(brief: Brief) -> List[Dict[str, Any]]:
         return []
 
 
+def _hints(scored) -> Dict[str, Dict[str, Any]]:
+    """The generator's best layout per strategy: the solver's starting points."""
+    best: Dict[str, Dict[str, Any]] = {}
+    for c, e in sorted(scored, key=lambda x: -x[1]["score"]["total"]):
+        best.setdefault(str(c["strategy"]), c)
+    return best
+
+
 def _solved(brief: Brief, prefs: Dict[str, float], scored, seed: int, on_each=None,
             report: Optional[Dict[str, Any]] = None) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """Merge: the generator's best layouts (one per strategy) become hints for the solver, which returns guaranteed
@@ -107,9 +115,7 @@ def _solved(brief: Brief, prefs: Dict[str, float], scored, seed: int, on_each=No
     always searched. Library plans are used alone only when one of them meets the brief; otherwise the solver still
     runs, so a compromised library plan never hides an exact solver result. `report` receives every attempt's outcome."""
     from backend.app.services import solver
-    best: Dict[str, Dict[str, Any]] = {}
-    for c, e in sorted(scored, key=lambda x: -x[1]["score"]["total"]):
-        best.setdefault(str(c["strategy"]), c)
+    best = _hints(scored)
     r = pack.for_brief(brief)
     strats = generator.strategies(brief, r)
     asked = strats[0]
@@ -278,8 +284,13 @@ def start_options(house_id: str, seed: Optional[int] = None, background=None) ->
             "search": search_status(opts, None, SOLVE),
         })
         twin.status = "choosing"
+        if jobs.remote():  # the worker has only the saved house: keep the solver's starting points with it
+            twin.metadata["solve_hints"] = list(_hints(scored).values())
         HouseTwinRepository.save(twin)
-        background(_add_solved, house_id, brief, prefs, scored, fast, seed)
+        if jobs.remote():
+            jobs.send("solve", house_id=house_id, seed=seed)
+        else:
+            background(_add_solved, house_id, brief, prefs, scored, fast, seed)
         return {"success": True, "status": "choosing", "round": 1, "options": opts, "pool_size": len(fast),
                 "pending": SOLVE, "search_status": twin.metadata["search"]["status"], "search": twin.metadata["search"],
                 "brief_revision_id": rev}
@@ -366,6 +377,21 @@ def _add_solved(house_id: str, brief: Brief, prefs: Dict[str, float], scored, fa
             md["pending"] = 0
             md["search"] = search_status(md["options"], report)
         HouseTwinRepository.update(house_id, top_up)
+
+
+def resume_solved(house_id: str, seed: int) -> None:
+    """Worker side of the solver job (jobs.py): the saved hints and pool stand in for start_options' in-memory lists.
+    The hints are each strategy's best, so _solved picks the same starting points."""
+    twin = _get(house_id)
+    brief, prefs, md = brief_of(twin), twin.metadata.get("prefs", {}), twin.metadata
+    cands = {c["id"]: c for c in md.get("solve_hints", []) + md.get("pool", [])}
+    scored = [(c, evaluate(brief, c, prefs)) for c in cands.values()]
+    _add_solved(house_id, brief, prefs, scored, _rank(scored), seed)
+
+
+def resume_structure(house_id: str, run: str) -> None:
+    """Worker side of the structural design job (jobs.py)."""
+    _design_structure(house_id, brief_of(_get(house_id)), run)
 
 
 def select(house_id: str, keep: List[str], discard: List[str]) -> Dict[str, Any]:
@@ -508,7 +534,10 @@ def _commit(twin: HouseTwin, brief: Brief, cand: Dict[str, Any], trace: List[str
     twin.metadata["structure_check"] = {"status": "running", "run": run}
     twin.metadata["sim"] = {"status": "queued", "key": run}  # EnergyPlus run picks it up (.github/workflows/simulate.yml)
     HouseTwinRepository.save(twin)
-    _STRUCT_POOL.submit(_design_structure, twin.house_id, brief, run)
+    if jobs.remote():
+        jobs.send("structure", house_id=twin.house_id, run=run)
+    else:
+        _STRUCT_POOL.submit(_design_structure, twin.house_id, brief, run)
     return {"success": judge.passed, "house_id": twin.house_id, "status": twin.status, "execution_trace": trace,
             "judge_summary": judge.to_dict(), "decisions": decisions, "requirements": twin.metadata["requirements"],
             "status_reasons": reasons, "evaluation": twin.metadata.get("evaluation")}

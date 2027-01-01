@@ -1,23 +1,14 @@
 'use client';
 
-import { Suspense, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import LoginOptions from '@/components/LoginOptions';
 
 /** Only allow redirects back into this site. */
 const safeNext = (next: string | null) => (next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
 
 function LoginForm() {
-  const router = useRouter();
   const next = safeNext(useSearchParams().get('next'));
-  // Arriving back from the magic link: supabase-js reads the session from the URL.
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) router.replace(next);
-    });
-    return () => data.subscription.unsubscribe();
-  }, [next, router]);
 
   return (
     <div className="mx-auto max-w-sm py-16">
